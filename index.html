@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.263</span>
+    <span class="logo-ver">v6.264</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -47525,7 +47525,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var valor=precoProx(classe,'inscricao');
     var go=document.getElementById('in-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
     var hojeD=new Date().toISOString().slice(0,10);
-    var aprovaJa=podeAutorizar(), agoraISO=new Date().toISOString();
+    var aprovaJa=PAPEIS.indexOf(papel())>=0, agoraISO=new Date().toISOString(); /* v6.264: quem inscreve (secretário incluído) aprova logo — não se perde o cliente à espera */
     var rm=await sb().from('matriculas').insert({ escola_id:escId(), aluno_id:a._dbId, ano_lectivo_id:idProx, classe:classe, turma_id:null,
       estado:aprovaJa?'activa':'pendente', data_matricula:hojeD, registado_por:quem(),
       aprovado_por:aprovaJa?quem():null, aprovado_em:aprovaJa?agoraISO:null,
@@ -47927,7 +47927,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var ra=await sb().from('alunos').insert(row).select().single();
       if(ra.error) return falha('Não foi guardado: '+ra.error.message);
       var hojeD=new Date().toISOString().slice(0,10);
-      var aprovaJa=podeAutorizar(), agoraISO=new Date().toISOString();
+      var aprovaJa=PAPEIS.indexOf(papel())>=0, agoraISO=new Date().toISOString(); /* v6.264: quem inscreve (secretário incluído) aprova logo — não se perde o cliente à espera */
       var rm=await sb().from('matriculas').insert({ escola_id:escId(), aluno_id:ra.data.id, ano_lectivo_id:idProx, classe:classe, turma_id:null,
         estado:aprovaJa?'activa':'pendente', data_matricula:hojeD, registado_por:quem(),
         aprovado_por:aprovaJa?quem():null, aprovado_em:aprovaJa?agoraISO:null,
@@ -50586,7 +50586,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   window.__termoPlano=async function(alunoDbId){
     var sb=window._supabase; if(!sb){ toast('Sem ligação à base de dados'); return; }
     try{
-      var ra=await sb.from('alunos').select('id,numero_aluno,nome_completo,data_nascimento,bi_numero,encarregado_id,encarregado_nome,encarregado_tel,encarregado_bi,bolsa_pct,bolsa_motivo,ficha,matriculas(ano_lectivo_id,classe,grupo,modalidade_pagamento,estado,isenta_matricula,isenta_renovacao,created_at)').eq('id',alunoDbId).single();
+      var ra=await sb.from('alunos').select('id,numero_aluno,nome_completo,data_nascimento,bi_numero,encarregado_id,encarregado_nome,encarregado_tel,encarregado_bi,bolsa_pct,bolsa_motivo,ficha,matriculas(ano_lectivo_id,classe,grupo,modalidade_pagamento,estado,isenta_matricula,isenta_renovacao,created_at,data_matricula,registado_por,aprovado_por)').eq('id',alunoDbId).single();
       if(ra.error) throw ra.error;
       var a=ra.data, f=a.ficha||{}, enc=f.encarregado||{};
       var anos=(window.__ANOS||[]);
@@ -50604,12 +50604,39 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var escola=(typeof ESCOLA_SETTINGS!=='undefined'&&ESCOLA_SETTINGS&&ESCOLA_SETTINGS.nome)||CONFIG.nomeEscola||'Colégio iQRA';
       var encNome=a.encarregado_nome||enc.nome||'', encTel=a.encarregado_tel||enc.tel||'', encBi=a.encarregado_bi||enc.bi||'';
       var cab='';
+      /* v6.264 — comprovativo de inscrição/renovação (página 1) */
+      var tipoTaxa=novo?'matricula':'inscricao', pgTaxa=null;
+      try{ var rp=await sb.from('pagamentos').select('valor_total,estado,canal,ref,data_pag').eq('aluno_num',a.numero_aluno).eq('tipo',tipoTaxa).eq('ano',ano).order('data_pag',{ascending:false}).limit(1);
+        pgTaxa=(rp.data&&rp.data[0])||null; }catch(err){}
+      var CAN={ numerario:'Numerário', pos:'POS / Multibanco', transferencia:'Transferência bancária', deposito:'Depósito bancário' };
+      var dPT=function(iso){ if(!iso) return '—'; var q=String(iso).slice(0,10).split('-'); return q.length===3?(q[2]+'/'+q[1]+'/'+q[0]):String(iso); };
+      var estTaxa=isenta?'Isenta (campanha de isenção)'
+        :pgTaxa?((pgTaxa.estado==='confirmado'?'Paga':'Pagamento por confirmar')+' — '+mz(pgTaxa.valor_total)+' MZN em '+dPT(pgTaxa.data_pag)+(pgTaxa.canal?(' · '+(CAN[pgTaxa.canal]||pgTaxa.canal)):'')+(pgTaxa.ref?(' · ref. '+e(pgTaxa.ref)):''))
+        :('Por pagar — '+mz(taxa)+' MZN');
+      var tipoTxt=novo?'Matrícula de aluno novo':'Renovação de matrícula';
+      var compTit=novo?'Comprovativo de Matrícula':'Comprovativo de Renovação de Matrícula';
+      var pagComp='<div class="pg">'+cab+'<h1>'+compTit+' — '+ano+'</h1>'
+        +'<p>Declara-se, para os devidos efeitos, que o(a) aluno(a) <strong>'+e(a.nome_completo)+'</strong>, nº de estudante <strong>'+e(a.numero_aluno||'')+'</strong>, '
+        +(novo?'foi inscrito(a)':'renovou a matrícula')+' nesta escola para a <strong>'+nomeCl(classe)+'</strong>'+(m.grupo?(', Grupo '+e(m.grupo)):'')+' do ano lectivo de <strong>'+ano+'</strong>.</p>'
+        +'<table class="idt">'
+        +'<tr><td>Aluno(a)</td><td><strong>'+e(a.nome_completo)+'</strong></td><td>Nº de estudante</td><td><strong>'+e(a.numero_aluno||'')+'</strong></td></tr>'
+        +'<tr><td>Data de nascimento</td><td>'+dPT(a.data_nascimento)+'</td><td>B.I. / Cédula</td><td>'+e(a.bi_numero||'—')+'</td></tr>'
+        +'<tr><td>Classe</td><td>'+nomeCl(classe)+(m.grupo?(' · Grupo '+e(m.grupo)):'')+'</td><td>Ano lectivo</td><td>'+ano+'</td></tr>'
+        +'<tr><td>Tipo</td><td>'+tipoTxt+'</td><td>Data</td><td>'+dPT(m.data_matricula||m.created_at)+'</td></tr>'
+        +'<tr><td>Encarregado</td><td>'+e(encNome||'—')+(enc.parentesco?(' ('+e(enc.parentesco)+')'):'')+'</td><td>Telefone</td><td>'+e(encTel||'—')+'</td></tr>'
+        +'<tr><td>B.I. do encarregado</td><td>'+e(encBi||'—')+'</td><td>Forma de pagamento</td><td>'+MOD[mod].nome+'</td></tr>'
+        +'<tr><td>'+taxaRot+'</td><td colspan="3"><strong>'+estTaxa+'</strong></td></tr>'
+        +'<tr><td>Propina mensal</td><td colspan="3">'+mz(propMes)+' MZN'+(bolsa?(' ('+e(a.bolsa_motivo||'bolsa')+' de '+bolsa+' %)'):'')+'</td></tr>'
+        +'</table>'
+        +'<p class="nota">Registado por '+e(m.registado_por||'—')+'. Emitido em '+dPT(new Date().toISOString())+'. A turma é atribuída antes do início das aulas.</p>'
+        +'<div class="ass"><div>A Secretaria</div><div>O(A) Encarregado(a) de Educação</div></div>'
+        +'</div>';
       var idt='<table class="idt"><tr><td>Aluno(a)</td><td><strong>'+e(a.nome_completo)+'</strong></td><td>Nº de estudante</td><td><strong>'+e(a.numero_aluno||'')+'</strong></td></tr>'
         +'<tr><td>Classe</td><td>'+nomeCl(classe)+(m.grupo?(' · Grupo '+e(m.grupo)):'')+'</td><td>Ano lectivo</td><td>'+ano+'</td></tr>'
         +'<tr><td>Encarregado</td><td>'+e(encNome)+'</td><td>Telefone</td><td>'+e(encTel)+'</td></tr></table>';
       var rowsPl=pl.linhas.map(function(l){ return '<tr><td>'+e(l.rotulo)+'</td><td>'+e(l.mesesTxt)+'</td><td>1 a 10 de '+e(l.vence)+'</td><td class="n">'+mz(l.bruto)+'</td><td class="n">'+(l.desconto?('−'+mz(l.desconto)):'—')+'</td><td class="n"><strong>'+mz(l.valor)+'</strong></td></tr>'; }).join('');
       var X=function(k){ return mod===k?'<strong>X</strong>':''; };
-      var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Termo e Plano de Pagamento — '+e(a.nome_completo)+'</title><style>'
+      var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Comprovativo, Plano e Termo — '+e(a.nome_completo)+'</title><style>'
         +'body{font-family:"Times New Roman",Georgia,serif;color:#111;margin:0;background:#fff;font-size:13px;line-height:1.45}'
         +'.pg{padding:2mm 0 6mm;page-break-after:always}.pg:last-child{page-break-after:auto}'
         +'.cab{display:flex;align-items:center;gap:14px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}.cab img{height:52px}.sei{font-size:12px}.esc{font-size:17px;font-weight:bold;letter-spacing:.03em}'
@@ -50621,7 +50648,8 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
         +'@page{size:A4;margin:12mm}'
         +'</style></head><body>'
 
-        /* Página 1 — Plano de pagamento */
+        +pagComp
+        /* Página 2 — Plano de pagamento */
         +'<div class="pg">'+cab+'<h1>Plano de Pagamento — '+ano+'</h1>'+idt
         +'<table><tr><th>'+taxaRot+' '+ano+'</th><td class="n">'+(isenta?'Isenta (campanha)':(mz(taxa)+' MZN'))+'</td></tr>'
         +'<tr><th>Propina mensal</th><td class="n">'+mz(propBase)+' MZN'+(bolsa?(' − '+bolsa+' % ('+e(a.bolsa_motivo||'bolsa')+') = <strong>'+mz(propMes)+' MZN</strong>'):'')+'</td></tr>'
