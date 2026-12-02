@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.270</span>
+    <span class="logo-ver">v6.271</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45326,23 +45326,42 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var pct=(base>0&&multa>0)?Math.round(multa*100/base):0;
     var extensoF = (typeof window.__porExtenso==='function') ? window.__porExtenso(total) : '';
     var cidadeF = (typeof CONFIG!=='undefined' && CONFIG.cidade) || 'Maputo';
-    var corpoF = window.__docCabecalho('FACTURA', numero||'—', d.hoje)
-      + '<div>Exmo.(s) Sr.(s) <span class="pt">'+esc(encNome(a))+'</span></div>'
-      + '<div>Aluno(a) <span class="pt">'+esc(a.nome||'—')+'</span> · Nº <span class="pt">'+esc(a.num||'—')+'</span> · Turma <span class="pt">'+esc(a.turma||'—')+'</span></div>'
-      + '<div style="margin-top:8px">Referente a <span class="pt">propina de '+esc(mesNome)+' de '+ano+'</span> · Vencimento <span class="pt">'+esc(venc)+'</span> · Situação <span class="pt">'+(porVencer?'POR VENCER':'EM DÍVIDA')+'</span></div>'
-      + '<table class="l"><thead><tr><th>Descrição</th><th class="v">Valor (MT)</th></tr></thead><tbody>'
-      +   '<tr><td>Propina de '+esc(mesNome)+' '+ano+'</td><td class="v">'+mz(base)+'</td></tr>'
-      +   (multa?('<tr><td>Multa de atraso'+(pct?(' ('+pct+'%)'):'')+'</td><td class="v">'+mz(multa)+'</td></tr>'):'')
-      +   (extraV?('<tr><td>'+esc((extra&&extra.rotulo)||'Multa acordada')+'</td><td class="v">'+mz(extraV)+'</td></tr>'):'')
-      +   '<tr class="tot"><td>TOTAL A PAGAR</td><td class="v">'+mz(total)+'</td></tr>'
+    /* v6.271 — factura no mesmo formato moderno do recibo */
+    function mzF(n){ try{ return (Math.round((Number(n)||0)*100)/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(n||0); } }
+    var telF = '';
+    try{ var eo=(typeof ENCS!=='undefined')?ENCS.find(function(x){ return x.num===a.enc; }):null; telF=(eo&&(eo.tel||eo.telefone||eo.contacto))||a.etel||a.encTel||''; }catch(er){}
+    var cabF = window.__docCabecalho('FACTURA', numero||'—', 'Data: '+d.hoje+' · Vence: '+venc)
+      .replace('<div class="dir">', '<div class="dir"><div class="rm-via">%%VIA%%</div>');
+    var linF = [['Propina de '+mesNome+' de '+ano, base]];
+    if(multa) linF.push(['Multa de atraso'+(pct?(' ('+pct+' %)'):''), multa]);
+    if(extraV) linF.push([(extra&&extra.rotulo)||'Multa acordada', extraV]);
+    var corpoF = '<div class="rm">' + cabF
+      + '<div class="rm-gr">'
+      +   '<div class="rm-bx"><div class="rm-h">Exmo.(s) Sr.(s) (encarregado)</div><div class="rm-v">'+esc(encNome(a))+'</div>'
+      +     (telF?('<div class="rm-s">Tel.: '+esc(telF)+'</div>'):'')+'</div>'
+      +   '<div class="rm-bx"><div class="rm-h">Aluno(a)</div><div class="rm-v">'+esc(a.nome||'—')+'</div>'
+      +     '<div class="rm-s">Nº <b>'+esc(a.num||'—')+'</b> &nbsp;·&nbsp; Turma <b>'+esc(a.turma||'—')+'</b></div></div>'
+      + '</div>'
+      + '<table class="rm-t"><thead><tr><th>Descrição</th><th>Vencimento</th><th class="v">Valor (MT)</th></tr></thead><tbody>'
+      +   linF.map(function(l,k){ return '<tr><td>'+esc(l[0])+'</td><td>'+(k===0?esc(venc):'—')+'</td><td class="v">'+mzF(l[1])+'</td></tr>'; }).join('')
       + '</tbody></table>'
-      + (extensoF?('<div>(<span class="pt">'+esc(extensoF)+'</span>)</div>'):'')
-      + '<div class="bx"><div>Pagamento na secretaria, por POS, ou por depósito ou transferência.</div>'
-      +   '<div>Indique sempre o número do aluno: <span class="pt">'+esc(a.num||'')+'</span></div></div>'
-      + '<div style="font-size:11px">IVA: isento — prestação de serviços de ensino.</div>'
-      + '<div style="margin-top:14px">'+esc(cidadeF)+', <span class="pt">'+esc(d.hoje)+'</span>.</div>'
+      + '<div class="rm-fim">'
+      +   '<div class="rm-bx rm-pg"><div class="rm-h">Como pagar</div>'
+      +     '<div><span>Situação</span><b>'+(porVencer?'Por vencer':'Em dívida')+'</b></div>'
+      +     '<div><span>Onde</span><b>Secretaria, POS, depósito ou transferência</b></div>'
+      +     '<div><span>Indique sempre o nº do aluno</span><b>'+esc(a.num||'—')+'</b></div>'
+      +   '</div>'
+      +   '<div class="rm-tot">'
+      +     '<div><span>Total ilíquido</span><span>'+mzF(total)+'</span></div>'
+      +     '<div><span>IVA (isento)</span><span>0,00</span></div>'
+      +     '<div class="g"><span>TOTAL A PAGAR</span><span>'+mzF(total)+' MT</span></div>'
+      +   '</div>'
+      + '</div>'
+      + (extensoF?('<div class="rm-ext">São: <b>'+esc(extensoF)+'</b>.</div>'):'')
+      + '<div class="rm-sit">IVA: isento — prestação de serviços de ensino.</div>'
       + '<div class="ass"><div><div class="ln2">A Tesouraria</div></div><div><div class="ln2">Assinatura e carimbo</div></div></div>'
-      + '<div class="rod"><span>Emitida por: <strong>'+esc(window.__docEmitente())+'</strong> em '+esc(new Date().toLocaleString('pt-PT'))+'</span><span>'+esc(numero||'—')+' · Aluno '+esc(a.num||'')+'</span></div>';
+      + '<div class="rod"><span>'+esc(cidadeF)+' · Emitida por: <strong>'+esc(window.__docEmitente())+'</strong> em '+esc(new Date().toLocaleString('pt-PT'))+'</span><span>'+esc(numero||'—')+' · Aluno '+esc(a.num||'')+'</span></div>'
+      + '</div>';
     return window.__docDuplicado(corpoF);
   }
   function abrirPaginas(titulo, paginas){
