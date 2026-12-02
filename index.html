@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.266</span>
+    <span class="logo-ver">v6.267</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -47170,7 +47170,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var r={ prox:prox, idProx:idProx, mats:[], cands:[], pags:[], repetem:{} };
     if(!idProx || !sb() || !escId() || escId()==='escola_demo') return r;
     var q=await Promise.all([
-      sb().from('matriculas').select('id,aluno_id,classe,estado,data_matricula,registado_por,aprovado_por,isenta_matricula,isenta_renovacao,campanha_id,alunos(numero_aluno,nome_completo,encarregado_nome,encarregado_tel,encarregado_id)').eq('escola_id',escId()).eq('ano_lectivo_id',idProx),
+      sb().from('matriculas').select('id,aluno_id,classe,grupo,estado,data_matricula,created_at,registado_por,aprovado_por,isenta_matricula,isenta_renovacao,campanha_id,alunos(numero_aluno,nome_completo,encarregado_nome,encarregado_tel,encarregado_id)').eq('escola_id',escId()).eq('ano_lectivo_id',idProx),
       sb().from('candidaturas').select('id,nome,nasc,genero,classe_desejada,encarregado,tel,email,estado,ano,data_candidatura').eq('escola_id',escId()).in('estado',['aprovado','aprovada']).order('nome'),
       sb().from('pagamentos').select('pag_id,aluno_num,tipo,estado').eq('escola_id',escId()).eq('ano',prox).in('tipo',['inscricao','matricula']).neq('estado','estornado'),
       sb().from('escolas').select('config').eq('id',escId()).single(),
@@ -47233,6 +47233,168 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     return e==='confirmado'?'<span class="badge bok">Paga</span>':e==='por_confirmar'?'<span class="badge bwn">Por confirmar</span>':'<span class="badge ber">Por pagar</span>';
   }
 
+  /* ── v6.267: listas de renovados/novos (ordem, classe) e «Turmas do próximo ano» com a sala de cadeiras ── */
+  function clN(k){ k=parseInt(k,10); return isNaN(k)?'—':(k===0?'Pré':(k+'ª')); }
+  function turmaActualDe(alunoId){ try{ var a=(typeof ALUNOS!=='undefined'?ALUNOS:[]).find(function(x){ return x._dbId===alunoId; }); return a?(a.turma||''):''; }catch(e){ return ''; } }
+  /* grupo: o escolhido na ficha; numa renovação sem grupo, o da turma de hoje (10B1 → B) */
+  function grupoEf(m){ if(m.grupo) return m.grupo; if(!m.classe||m.classe<10) return ''; var g=/^1[0-2]([ABC])/i.exec(turmaActualDe(m.aluno_id)||''); return g?g[1].toUpperCase():''; }
+  function quandoMat(m){ return String(m.created_at||m.data_matricula||''); }
+  function nomeMat(m){ return String((m.alunos||{}).nome_completo||''); }
+  function dataCurta(iso){ if(!iso) return '—'; var p=String(iso).slice(0,10).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):String(iso); }
+  function ordemMats(L, qual){
+    var o=(window.__renovOrd||{})[qual]||'ordem', cl=(window.__renovCl||{})[qual];
+    var r=L.filter(function(m){ return cl==null || cl==='' || String(m.classe)===String(cl); });
+    r.sort(function(x,y){
+      if(o==='nome') return nomeMat(x).localeCompare(nomeMat(y),'pt');
+      if(o==='turma') return ((x.classe||0)-(y.classe||0)) || String(grupoEf(x)).localeCompare(String(grupoEf(y))) || nomeMat(x).localeCompare(nomeMat(y),'pt');
+      return quandoMat(x).localeCompare(quandoMat(y));
+    });
+    return r;
+  }
+  function numeroOrdem(L){ var s=L.slice().sort(function(x,y){ return quandoMat(x).localeCompare(quandoMat(y)); }), n={}; s.forEach(function(m,i){ n[m.id]=i+1; }); return n; }
+  function controlosLista(L, qual){
+    var o=(window.__renovOrd||{})[qual]||'ordem', cl=(window.__renovCl||{})[qual]||'', cont={};
+    L.forEach(function(m){ var k=String(m.classe==null?'':m.classe); cont[k]=(cont[k]||0)+1; });
+    var ks=Object.keys(cont).filter(function(k){ return k!==''; }).sort(function(a,b){ return parseInt(a,10)-parseInt(b,10); });
+    var chip=function(v,rot,n){ var on=String(cl)===String(v);
+      return '<button class="btn btn-sm '+(on?'btn-p':'btn-g')+'" data-q="'+qual+'" data-v="'+v+'" onclick="window.__renovClasse(this.dataset.q,this.dataset.v)">'+rot+' <span style="opacity:.7">('+n+')</span></button>'; };
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 10px">'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+chip('','Todas',L.length)+ks.map(function(k){ return chip(k, clN(k)+' classe', cont[k]); }).join('')+'</div>'
+      +'<label style="font-size:12px;display:flex;align-items:center;gap:6px;color:var(--t2)">Organizar por '
+      +'<select class="ffi" style="width:auto;padding:5px 8px" data-q="'+qual+'" onchange="window.__renovOrdenar(this.dataset.q,this.value)">'
+      +[['ordem','Ordem de '+(qual==='novos'?'inscrição':'renovação')],['turma','Classe e turma'],['nome','Nome']].map(function(x){ return '<option value="'+x[0]+'"'+(o===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')
+      +'</select></label></div>';
+  }
+  window.__renovOrdenar=function(q,v){ window.__renovOrd=window.__renovOrd||{}; window.__renovOrd[q]=v; window.rRenovacoes(); };
+  window.__renovClasse=function(q,v){ window.__renovCl=window.__renovCl||{}; window.__renovCl[q]=v; window.rRenovacoes(); };
+
+  function listaRenovados(D, prox, activo){
+    var L=D.mats.filter(function(m){ return !m._novo && m.estado!=='rejeitada'; });
+    var nOrd=numeroOrdem(L), lista=ordemMats(L,'renovados');
+    return controlosLista(L,'renovados')
+      +'<div class="card"><div class="ch"><span class="ct"><i class="ti ti-refresh"></i> Renovados para '+prox+'</span><span style="font-size:11px;color:var(--t3)">'+lista.length+' de '+L.length+'</span></div>'
+      +'<div class="tw"><table><thead><tr><th style="width:44px">#</th><th>Aluno</th><th>Turma '+activo+'</th><th>Classe '+prox+'</th><th>Encarregado</th><th>Renovado em</th><th></th></tr></thead><tbody>'
+      +(lista.length?lista.map(function(m){ var al=m.alunos||{};
+          return '<tr><td style="color:var(--t3);font-weight:700">'+nOrd[m.id]+'</td>'
+            +'<td><div style="font-weight:600">'+esc(al.nome_completo||'—')+'</div><div style="font-size:11px;color:var(--t3)">'+esc(al.numero_aluno||'')+'</div></td>'
+            +'<td>'+esc(turmaActualDe(m.aluno_id)||'—')+'</td>'
+            +'<td>'+clN(m.classe)+' classe'+(grupoEf(m)?(' · Grupo '+esc(grupoEf(m))):'')+'</td>'
+            +'<td>'+esc(al.encarregado_nome||'—')+(al.encarregado_tel?('<div style="font-size:11px;color:var(--t3)">'+esc(al.encarregado_tel)+'</div>'):'')+'</td>'
+            +'<td style="font-size:12px;color:var(--t2)">'+dataCurta(m.created_at||m.data_matricula)+(m.registado_por?('<div style="font-size:11px;color:var(--t3)">'+esc(m.registado_por)+'</div>'):'')+'</td>'
+            +'<td style="text-align:right"><button class="btn btn-g btn-sm" title="Comprovativo, Plano de Pagamento e Termo" data-a="'+esc(m.aluno_id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button></td></tr>';
+        }).join(''):'<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--t3)">Ainda não há renovados'+((window.__renovCl||{}).renovados?' nesta classe':'')+'.</td></tr>')
+      +'</tbody></table></div></div>';
+  }
+
+  /* Previsão das turmas do próximo ano: as turmas de hoje (mesmo nome e lotação) enchem-se com os
+     inscritos de cada classe (e grupo, na 10ª–12ª) pela ordem de inscrição. Só leitura. */
+  function previsaoTurmas(D){
+    var mats=D.mats.filter(function(m){ return m.estado!=='rejeitada' && m.classe!=null; }).sort(function(x,y){ return quandoMat(x).localeCompare(quandoMat(y)); });
+    var T=(typeof TURMAS!=='undefined'?TURMAS:[]).map(function(t){ var k=parseInt(t.classe,10), nm=String(t.id||'');
+      var g=k>=10?(nm.replace(/^\d+/,'').charAt(0)||'').toUpperCase():''; return { nome:nm, classe:k, max:parseInt(t.max,10)||35, grupo:/^[ABC]$/.test(g)?g:'', alunos:[] }; })
+      .filter(function(t){ return !isNaN(t.classe); })
+      .sort(function(x,y){ return (x.classe-y.classe) || x.nome.localeCompare(y.nome,'pt',{numeric:true}); });
+    var classes={}; T.forEach(function(t){ classes[t.classe]=1; }); mats.forEach(function(m){ classes[m.classe]=1; });
+    var res={ turmas:[], semGrupo:{}, excedentes:{} };
+    Object.keys(classes).map(Number).sort(function(a,b){ return a-b; }).forEach(function(k){
+      var ts=T.filter(function(t){ return t.classe===k; }), ms=mats.filter(function(m){ return Number(m.classe)===k; });
+      if(!ts.length) ts=[{ nome:clN(k)+' classe', classe:k, max:35, grupo:'', alunos:[] }];
+      var porGrupo=ts.some(function(t){ return t.grupo; });
+      function encher(lista, alvo){ lista.forEach(function(m){ var t=alvo.find(function(x){ return x.alunos.length<x.max; });
+        if(t) t.alunos.push(m); else (res.excedentes[k]=res.excedentes[k]||[]).push(m); }); }
+      if(porGrupo){
+        ['A','B','C'].forEach(function(g){ var tg=ts.filter(function(t){ return t.grupo===g; }); var mg=ms.filter(function(m){ return grupoEf(m)===g; });
+          if(tg.length) encher(mg, tg); else if(mg.length) Array.prototype.push.apply((res.excedentes[k]=res.excedentes[k]||[]), mg); });
+        var sg=ms.filter(function(m){ return ['A','B','C'].indexOf(grupoEf(m))<0; }); if(sg.length) res.semGrupo[k]=sg;
+      } else encher(ms, ts);
+      res.turmas=res.turmas.concat(ts);
+    });
+    return res;
+  }
+  function vistaTurmas(D, prox){
+    var P=previsaoTurmas(D); window.__renovPrev=P;
+    var porClasse={}; P.turmas.forEach(function(t,i){ t.i=i; (porClasse[t.classe]=porClasse[t.classe]||[]).push(t); });
+    var tot=P.turmas.reduce(function(s,t){ return s+t.alunos.length; },0), cap=P.turmas.reduce(function(s,t){ return s+t.max; },0);
+    var h='<div class="ib-box" style="margin-bottom:12px;font-size:12px"><i class="ti ti-info-circle"></i><span><strong>Previsão.</strong> As turmas de '+prox+' ainda não existem: aqui vê-se as de hoje, com a mesma lotação, cheias com os alunos já renovados e inscritos para cada classe'
+      +' (na 10ª, 11ª e 12ª, pelo grupo), pela ordem de inscrição. A turma de cada aluno é atribuída no início do ano. Pise numa turma para ver a sala.</span></div>'
+      +'<div style="font-size:13px;color:var(--t2);margin-bottom:10px"><strong style="color:var(--t)">'+tot+'</strong> alunos em '+P.turmas.length+' turmas · '+(cap-tot)+' lugares livres</div>';
+    Object.keys(porClasse).map(Number).sort(function(a,b){ return a-b; }).forEach(function(k){
+      h+='<div style="font-size:12px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 8px">'+clN(k)+' classe</div>'
+        +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">'
+        +porClasse[k].map(function(t){ var n=t.alunos.length, pc=Math.min(100,Math.round(n*100/t.max)), cor=pc>=100?'var(--r)':pc>=80?'var(--am)':'#1e3a8a';
+          return '<div data-i="'+t.i+'" onclick="window.__renovSala(this.dataset.i)" style="cursor:pointer;background:var(--card);border:1px solid var(--b);border-radius:12px;padding:12px 14px">'
+            +'<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:18px;font-weight:800">'+esc(t.nome)+'</span>'+(t.grupo?'<span class="badge bin" style="font-size:10px">Grupo '+t.grupo+'</span>':'')+'</div>'
+            +'<div style="font-size:12px;color:var(--t2);margin:4px 0 8px"><strong style="color:var(--t)">'+n+'</strong> / '+t.max+' lugares · '+(t.max-n)+' livres</div>'
+            +'<div style="height:6px;background:var(--b);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+pc+'%;background:'+cor+'"></div></div></div>';
+        }).join('')+'</div>';
+      if(P.semGrupo[k]) h+='<div class="ib-box ib-am" style="margin-top:8px;font-size:12px"><i class="ti ti-alert-triangle"></i><span>Sem grupo escolhido ('+P.semGrupo[k].length+'): '+P.semGrupo[k].map(function(m){ return esc(nomeMat(m)); }).join(' · ')+'</span></div>';
+      if(P.excedentes[k]) h+='<div class="ib-box ib-re" style="margin-top:8px;font-size:12px"><i class="ti ti-users"></i><span>Sem lugar nas turmas actuais ('+P.excedentes[k].length+'): '+P.excedentes[k].map(function(m){ return esc(nomeMat(m)); }).join(' · ')+' — será preciso abrir mais uma turma.</span></div>';
+    });
+    return h;
+  }
+  /* Sala de aula tipo mapa de lugares de avião: azul-escuro ocupado, branco livre */
+  window.__renovSala=function(i){
+    var P=window.__renovPrev; var t=P&&P.turmas[parseInt(i,10)]; if(!t) return;
+    var old=document.getElementById('m-sala'); if(old) old.remove();
+    var COL=8, LET='ABCDEFGH', linhas=Math.ceil(t.max/COL), prox=proximoAno();
+    var cadeira=function(cheia, ini){
+      var F=cheia?'#1e3a8a':'#ffffff', S=cheia?'#1e3a8a':'#94a3b8', P=cheia?'#0f1f4d':'#94a3b8';
+      return '<svg viewBox="0 0 34 40" width="34" height="40" style="display:block">'
+        +'<rect x="5" y="2" width="24" height="16" rx="4" fill="'+F+'" stroke="'+S+'" stroke-width="2"/>'
+        +'<rect x="7.5" y="18" width="2.5" height="4" fill="'+P+'"/><rect x="24" y="18" width="2.5" height="4" fill="'+P+'"/>'
+        +'<rect x="3" y="21" width="28" height="7" rx="2.5" fill="'+F+'" stroke="'+S+'" stroke-width="2"/>'
+        +'<rect x="5" y="28" width="2.6" height="10" rx="1" fill="'+P+'"/><rect x="26.4" y="28" width="2.6" height="10" rx="1" fill="'+P+'"/>'
+        +(cheia?'<text x="17" y="13.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#fff">'+ini+'</text>':'')
+        +'</svg>';
+    };
+    var seat=function(idx){
+      if(idx>=t.max) return '<div style="width:34px;height:40px"></div>';
+      var m=t.alunos[idx], lugar=(Math.floor(idx/COL)+1)+LET.charAt(idx%COL);
+      if(!m) return '<div title="Lugar '+lugar+' — livre">'+cadeira(false,'')+'</div>';
+      var al=m.alunos||{}, ini=String(al.nome_completo||'?').split(/\s+/).filter(Boolean); ini=(ini[0]||'?').charAt(0)+((ini.length>1?ini[ini.length-1]:'').charAt(0)||'');
+      return '<div data-i="'+idx+'" data-l="'+lugar+'" onclick="window.__renovSalaInfo(this.dataset.i,this.dataset.l)" title="Lugar '+lugar+' — '+esc(al.nome_completo||'')+'" style="cursor:pointer">'+cadeira(true, esc(ini.toUpperCase()))+'</div>';
+    };
+    var cab='<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><div style="width:22px"></div>';
+    for(var c=0;c<COL;c++){ cab+='<div style="width:34px;text-align:center;font-size:11px;font-weight:700;color:var(--t3)">'+LET.charAt(c)+'</div>'+((c%2===1&&c<COL-1)?'<div style="width:18px"></div>':''); }
+    cab+='</div>';
+    var grelha='';
+    for(var r=0;r<linhas;r++){
+      /* uma fila = carteiras (mesa de dois) e, por baixo, as cadeiras */
+      grelha+='<div style="display:flex;align-items:flex-start;gap:6px;margin-bottom:10px"><div style="width:22px;text-align:right;font-size:11px;font-weight:700;color:var(--t3);padding-top:22px">'+(r+1)+'</div>';
+      for(var p=0;p<COL;p+=2){
+        var a0=r*COL+p, existe=a0<t.max;
+        grelha+='<div style="display:flex;flex-direction:column;align-items:center">'
+          +(existe?'<div style="width:74px;height:11px;border-radius:3px;background:linear-gradient(#b7793a,#8a5a2b);box-shadow:0 2px 0 #5c3b1b;margin-bottom:3px"></div>':'<div style="height:14px"></div>')
+          +'<div style="display:flex;gap:6px">'+seat(a0)+seat(a0+1)+'</div></div>'
+          +(p+2<COL?'<div style="width:18px"></div>':'');
+      }
+      grelha+='</div>';
+    }
+    window.__renovSalaT=t;
+    var n=t.alunos.length;
+    var html='<div id="m-sala" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px" onclick="if(event.target===this)this.remove()">'
+      +'<div style="background:var(--card);color:var(--t);border:1px solid var(--b);border-radius:18px;padding:18px;max-width:100%;max-height:94vh;overflow:auto">'
+      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px"><div><h3 style="margin:0;font-size:18px">Turma '+esc(t.nome)+' — '+prox+(t.grupo?(' · Grupo '+t.grupo):'')+'</h3>'
+      +'<div style="font-size:12px;color:var(--t2);margin-top:2px">Previsão · <strong style="color:var(--t)">'+n+'</strong> ocupados · <strong style="color:var(--t)">'+(t.max-n)+'</strong> livres de '+t.max+'</div></div>'
+      +'<button class="btn btn-g btn-sm" onclick="document.getElementById(\'m-sala\').remove()"><i class="ti ti-x"></i></button></div>'
+      +'<div style="display:flex;gap:14px;font-size:12px;color:var(--t2);margin-bottom:12px"><span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#1e3a8a;display:inline-block"></span> Ocupado</span>'
+      +'<span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#fff;border:2px solid #cbd5e1;box-sizing:border-box;display:inline-block"></span> Livre</span></div>'
+      +'<div style="background:var(--card2,rgba(127,127,127,.06));border:1px solid var(--b);border-radius:14px;padding:14px 14px 6px;display:inline-block">'
+      +'<div style="margin:0 auto 6px;width:70%;height:12px;border-radius:4px;background:#14532d;box-shadow:inset 0 0 0 2px #a16207"></div>'
+      +'<div style="text-align:center;font-size:10px;font-weight:800;letter-spacing:.2em;color:var(--t3);margin-bottom:6px">QUADRO</div>'
+      +'<div style="margin:0 auto 14px;width:80px;height:22px;border-radius:5px;background:#a16207;opacity:.85;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center">PROFESSOR</div>'
+      +cab+grelha+'</div>'
+      +'<div id="m-sala-info" style="min-height:20px;font-size:13px;margin:10px 2px 0;color:var(--t2)">Pise numa cadeira ocupada para ver quem lá está.</div>'
+      +'</div></div>';
+    var w=document.createElement('div'); w.innerHTML=html; document.body.appendChild(w.firstChild);
+  };
+  window.__renovSalaInfo=function(idx, lugar){
+    var t=window.__renovSalaT, m=t&&t.alunos[parseInt(idx,10)], el=document.getElementById('m-sala-info'); if(!m||!el) return;
+    var al=m.alunos||{};
+    el.innerHTML='<strong style="color:var(--t)">Lugar '+esc(lugar)+'</strong> — '+esc(al.nome_completo||'—')+' · '+esc(al.numero_aluno||'')+(m._novo?' · <span class="badge bin" style="font-size:10px">Novo</span>':' · <span class="badge bne" style="font-size:10px">Renovação</span>')
+      +(al.encarregado_nome?('<div style="font-size:12px;margin-top:2px">Encarregado: '+esc(al.encarregado_nome)+(al.encarregado_tel?(' · '+esc(al.encarregado_tel)):'')+'</div>'):'');
+  };
+
   window.rRenovacoes=async function(){
     var host=document.getElementById('renovacoes-c'); if(!host) return;
     if(PAPEIS.indexOf(papel())<0){ host.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à secretaria, gestão financeira e direcção.</div>'; return; }
@@ -47274,10 +47436,10 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       +'</div>';
     h+=faixaCampanha(D.mats);
     h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">'
-      +kpi('A renovar',aRenovar.length,'var(--a)','renovar')+kpi('Renovados',renovados.length,'var(--g)','renovar')
-      +kpi('Novos matriculados',novos.length,'var(--tl, #06b6d4)','novos')+kpi('Por aprovar',pendentes.length,'var(--am)','aprovar')+kpi('Não renovados',naoVoltam.length,'var(--r)','nao')
+      +kpi('A renovar',aRenovar.length,'var(--a)','renovar')+kpi('Renovados',renovados.length,'var(--g)','renovados')
+      +kpi('Novos matriculados',novos.length,'var(--tl, #06b6d4)','novos')+kpi('Turmas '+prox+' (lugares)','<i class="ti ti-armchair"></i>','var(--a)','turmas')+kpi('Não renovados',naoVoltam.length,'var(--r)','nao')
       +'</div>';
-    var tabs=[['renovar','Renovar'],['novos','Matricular novos'],['aprovar','Por aprovar'+(pendentes.length?(' ('+pendentes.length+')'):'')],['nao','Não renovados']];
+    var tabs=[['renovar','Renovar'],['renovados','Renovados'],['novos','Matricular novos'],['turmas','Turmas '+prox],['nao','Não renovados']];
     h+='<div class="tabs">'+tabs.map(function(x){ return '<button class="tab '+(tab===x[0]?'on':'')+'" data-t="'+x[0]+'" onclick="window.__renovIr(this.dataset.t)">'+x[1]+'</button>'; }).join('')+'</div>';
 
     if(tab==='renovar'){
@@ -47334,8 +47496,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
               +'<td style="text-align:right"><button class="btn btn-p btn-sm"'+(fech?' disabled title="Renovações e matrículas fechadas"':(' data-c="'+esc(c.id)+'" onclick="window.__renovNovo(this.dataset.c)"'))+'><i class="ti ti-check"></i> Matricular</button></td></tr>';
           }).join(''):'<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--t3)">Sem candidaturas aprovadas.</td></tr>')
         +'</tbody></table></div></div>';
-      h+='<div class="card" style="margin-top:12px"><div class="ch"><span class="ct">Novos matriculados para '+prox+'</span><span style="font-size:11px;color:var(--t3)">'+novos.length+'</span></div><div class="tw"><table><thead><tr><th>Aluno</th><th>Nº</th><th>Classe '+prox+'</th><th>Estado</th><th>Matrícula</th><th></th></tr></thead><tbody>'
-        +(novos.length?novos.slice().sort(function(x,y){ return String((x.alunos||{}).nome_completo).localeCompare(String((y.alunos||{}).nome_completo),'pt'); }).map(function(m){
+      h+=controlosLista(novos,'novos');
+      h+='<div class="card"><div class="ch"><span class="ct">Novos matriculados para '+prox+'</span><span style="font-size:11px;color:var(--t3)">'+novos.length+'</span></div><div class="tw"><table><thead><tr><th>Aluno</th><th>Nº</th><th>Classe '+prox+'</th><th>Estado</th><th>Matrícula</th><th></th></tr></thead><tbody>'
+        +(novos.length?ordemMats(novos,'novos').map(function(m){
             var al=m.alunos||{};
             var faltam=m.isenta_matricula?[]:['matricula'].filter(function(tp){ return !(PG[al.numero_aluno]||{})[tp]; });
             window.__renovPagarCtx=window.__renovPagarCtx||{};
@@ -47346,6 +47509,10 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
               +'<td style="text-align:right;white-space:nowrap"><button class="btn btn-g btn-sm" title="Termo de Responsabilidade e Plano de Pagamento" data-a="'+esc(m.aluno_id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button> '+((faltam.length&&!fech)?('<button class="btn btn-p btn-sm" data-n="'+esc(al.numero_aluno)+'" onclick="window.__renovPagarAbrir(this.dataset.n)"><i class="ti ti-cash"></i> Registar pagamento</button>'):'')+'</td></tr>'; }).join('')
           :'<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--t3)">Ainda não há novos matriculados.</td></tr>')
         +'</tbody></table></div></div>';
+    } else if(tab==='renovados'){
+      h+=listaRenovados(D, prox, activo);
+    } else if(tab==='turmas'){
+      h+=vistaTurmas(D, prox);
     } else if(tab==='aprovar'){
       var podeAprovar=podeAutorizar();
       h+='<div style="font-size:13px;color:var(--t2);margin-bottom:10px">'+(podeAprovar
