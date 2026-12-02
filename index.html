@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.268</span>
+    <span class="logo-ver">v6.270</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -44996,27 +44996,85 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var cidade = (typeof CONFIG!=='undefined' && CONFIG.cidade) || 'Maputo';
     function marca(tipo){ return (pag.canal===tipo)?'[ X ]':'[ &nbsp; ]'; }
     var extenso = (typeof window.__porExtenso==='function') ? window.__porExtenso(pag.valorTotal) : '';
-    var corpo = window.__docCabecalho('RECIBO', cod, d.hoje)
-      + '<div>Recebemos do(s) Exmo.(s) Sr.(s) <span class="pt">'+esc(encNome!=='—'?encNome:((a&&a.nome)||pag.alunoNome||'—'))+'</span></div>'
-      + '<div>Referente ao(à) aluno(a) <span class="pt">'+esc((a && a.nome) || pag.alunoNome || '—')+'</span> · Nº <span class="pt">'+esc(pag.alunoNum || (a && a.num) || '—')+'</span> · Turma <span class="pt">'+esc(pag.turmaId || (a && a.turma) || '—')+'</span></div>'
-      + '<div style="margin-top:8px">a quantia de <span class="pt">'+mz(pag.valorTotal)+',00 MT</span></div>'
-      + (extenso?('<div>(<span class="pt">'+esc(extenso)+'</span>)</div>'):'')
-      + '<div style="margin-top:8px">referente a <span class="pt">'+esc(descricao)+'</span></div>'
-      + '<div class="bx">'
-      +   '<div>Forma de pagamento: &nbsp;'+marca('numerario')+' Numerário &nbsp;&nbsp;'+marca('transferencia')+' Transferência &nbsp;&nbsp;'+marca('deposito')+' Depósito &nbsp;&nbsp;'+marca('pos')+' POS</div>'
-      +   '<div>Referência: <span class="pt">'+esc(pag.ref || '—')+'</span>'+((pag.banco)?(' &nbsp; Banco: <span class="pt">'+esc(String(pag.banco).toUpperCase())+'</span>'):'')+' &nbsp; Data do pagamento: <span class="pt">'+esc(dmy(pagoEm))+'</span></div>'
+    /* v6.269 — recibo moderno (padrão de facturação): cabeçalho com caixa do documento,
+       blocos do encarregado e do aluno, tabela de linhas, pagamento e totais. */
+    var telEnc = '';
+    try{ telEnc = (enc && (enc.tel || enc.telefone || enc.contacto)) || (a && (a.etel || a.encTel)) || ''; }catch(e){}
+    var liqFact = (function(){ try{
+        var anoP=parseInt(String(pag.data||'').slice(0,4),10)||new Date().getFullYear();
+        var meses=(Array.isArray(pag.meses)?pag.meses:[]).map(function(mi){ return (mi&&typeof mi==='object')?Number(mi.m):(Number(mi)+1); });
+        return (window.FACTURAS||[]).filter(function(f){ return f.aluno_num===(pag.alunoNum||'') && Number(f.ano)===anoP && meses.indexOf(Number(f.mes))>=0 && (f.estado==='liquidada'||f.estado==='emitida'); }).map(function(f){ return f.numero; });
+      }catch(e){ return []; } })();
+    var cabR = window.__docCabecalho('RECIBO', cod, 'Data: '+dmy(pagoEm))
+      .replace('<div class="dir">', '<div class="dir"><div class="rm-via">%%VIA%%</div>');
+    function mz2(n){ try{ return (Math.round((Number(n)||0)*100)/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(n||0); } }
+    var valorTxt = mz2(pag.valorTotal);
+    /* v6.270 — uma linha por mês, mais multa, multa acordada e desconto da forma de pagamento.
+       O desconto vem da nota «Desconto pagamento … (x %): −N MZM» gravada nas observações;
+       a multa é o que sobra do total depois dos meses, do acordo e do desconto. */
+    var linhasR = null, iliqR = Number(pag.valorTotal)||0, descR = 0, descRot = '';
+    try{
+      var anoL = parseInt(String(pag.data||'').slice(0,4),10) || d.ano;
+      var idxs = (Array.isArray(pag.meses)?pag.meses:[]).map(function(mi){ return (mi&&typeof mi==='object')?(Number(mi.m)-1):Number(mi); });
+      var factDe = function(i){ try{ var f=(window.FACTURAS||[]).find(function(x){ return x.aluno_num===(pag.alunoNum||'') && Number(x.ano)===anoL && Number(x.mes)===i+1 && (x.estado==='liquidada'||x.estado==='emitida'); }); return f?f.numero:''; }catch(e){ return ''; } };
+      var bases = idxs.map(function(i){ var p=a&&a.propinas&&a.propinas[i]; return (p&&p.v!=null&&!isNaN(Number(p.v)))?Number(p.v):null; });
+      if(idxs.length && bases.every(function(v){ return v!==null; })){
+        var md = /Desconto pagamento ([^(·]+?)\s*\((\d+(?:[.,]\d+)?)\s*%\)\s*:\s*[−-]\s*(\d+)/.exec(String(pag.obs||''));
+        if(md){ descR = Number(md[3])||0; descRot = 'Desconto pagamento '+md[1].trim()+' ('+md[2]+' %)'; }
+        var acordo = Number(pag.multaAcordada)||0;
+        var somaB = bases.reduce(function(x,y){ return x+y; },0);
+        var multaR = Math.round(((Number(pag.valorTotal)||0) - somaB - acordo + descR)*100)/100;
+        if(multaR > -0.5){
+          linhasR = idxs.map(function(i,k){ return [ 'Propina de '+(MESES[i]||('Mês '+(i+1)))+' de '+anoL, factDe(i), bases[k] ]; });
+          /* mais de 4 meses: meses seguidos com o mesmo valor numa só linha (para caber em meia folha) */
+          if(idxs.length > 4){
+            var grp = [];
+            idxs.forEach(function(i,k){ var g=grp[grp.length-1]; if(g && i===g.fim+1 && bases[k]===g.v){ g.fim=i; g.n++; g.f.push(factDe(i)); } else grp.push({ini:i, fim:i, n:1, v:bases[k], f:[factDe(i)]}); });
+            linhasR = grp.map(function(g){
+              var nm = function(i){ return MESES[i]||('Mês '+(i+1)); };
+              var fs = g.f.filter(Boolean);
+              var fTxt = !fs.length ? '' : (fs.length===1 ? fs[0] : (fs[0]+' a '+fs[fs.length-1]));
+              return g.n===1 ? ['Propina de '+nm(g.ini)+' de '+anoL, fTxt, g.v]
+                             : ['Propina de '+nm(g.ini)+' a '+nm(g.fim)+' de '+anoL+' ('+g.n+' × '+mz2(g.v)+')', fTxt, g.v*g.n];
+            });
+          }
+          if(multaR >= 0.5) linhasR.push(['Multa de atraso', '', multaR]);
+          if(acordo) linhasR.push(['Multa acordada', '', acordo]);
+          iliqR = somaB + Math.max(0,multaR) + acordo;
+        } else { descR = 0; descRot = ''; }
+      }
+    }catch(e){ linhasR = null; iliqR = Number(pag.valorTotal)||0; descR = 0; descRot = ''; }
+    var corpo = '<div class="rm">' + cabR
+      + '<div class="rm-gr">'
+      +   '<div class="rm-bx"><div class="rm-h">Recebido de (encarregado)</div><div class="rm-v">'+esc(encNome!=='—'?encNome:((a&&a.nome)||pag.alunoNome||'—'))+'</div>'
+      +     (telEnc?('<div class="rm-s">Tel.: '+esc(telEnc)+'</div>'):'')+'</div>'
+      +   '<div class="rm-bx"><div class="rm-h">Aluno(a)</div><div class="rm-v">'+esc((a && a.nome) || pag.alunoNome || '—')+'</div>'
+      +     '<div class="rm-s">Nº <b>'+esc(pag.alunoNum || (a && a.num) || '—')+'</b> &nbsp;·&nbsp; Turma <b>'+esc(pag.turmaId || (a && a.turma) || '—')+'</b></div></div>'
       + '</div>'
-      + (function(){ try{
-          var anoP=parseInt(String(pag.data||'').slice(0,4),10)||new Date().getFullYear();
-          var meses=(Array.isArray(pag.meses)?pag.meses:[]).map(function(mi){ return (mi&&typeof mi==='object')?Number(mi.m):(Number(mi)+1); });
-          var liq=(window.FACTURAS||[]).filter(function(f){ return f.aluno_num===(pag.alunoNum||'') && Number(f.ano)===anoP && meses.indexOf(Number(f.mes))>=0 && (f.estado==='liquidada'||f.estado==='emitida'); }).map(function(f){ return f.numero; });
-          return liq.length ? '<div>Liquida a(s) factura(s): <span class="pt">'+esc(liq.join(', '))+'</span></div>' : '';
-        }catch(e){ return ''; } })()
-      + (divida>0 ? '<div>Saldo em dívida nesta data: <span class="pt">'+mz(divida)+' MT</span></div>' : '<div>Sem propinas em dívida nesta data.</div>')
-      + '<div style="margin-top:14px">'+esc(cidade)+', <span class="pt">'+esc(dia||'____')+'</span> de <span class="pt">'+esc(mesN||'__________')+'</span> de 20<span class="pt">'+esc(anoN||'__')+'</span>.</div>'
+      + '<table class="rm-t"><thead><tr><th>Descrição</th><th>Doc. de origem</th><th class="v">Valor (MT)</th></tr></thead>'
+      +   '<tbody>'+(linhasR
+            ? linhasR.map(function(l){ return '<tr><td>'+esc(l[0])+'</td><td>'+(l[1]?esc(l[1]):'—')+'</td><td class="v">'+mz2(l[2])+'</td></tr>'; }).join('')
+            : '<tr><td>'+esc(descricao)+'</td><td>'+(liqFact.length?esc(liqFact.join(', ')):'—')+'</td><td class="v">'+valorTxt+'</td></tr>')+'</tbody></table>'
+      + '<div class="rm-fim">'
+      +   '<div class="rm-bx rm-pg"><div class="rm-h">Pagamento</div>'
+      +     '<div><span>Forma</span><b>'+esc(canal)+'</b></div>'
+      +     '<div><span>Referência</span><b>'+esc(pag.ref || '—')+'</b></div>'
+      +     (pag.banco?('<div><span>Banco</span><b>'+esc(String(pag.banco).toUpperCase())+'</b></div>'):'')
+      +     '<div><span>Data do pagamento</span><b>'+esc(dmy(pagoEm))+'</b></div>'
+      +   '</div>'
+      +   '<div class="rm-tot">'
+      +     '<div><span>Total ilíquido</span><span>'+mz2(iliqR)+'</span></div>'
+      +     (descR?('<div><span>'+esc(descRot)+'</span><span>−'+mz2(descR)+'</span></div>'):'')
+      +     '<div><span>IVA (isento)</span><span>0,00</span></div>'
+      +     '<div class="g"><span>TOTAL PAGO</span><span>'+valorTxt+' MT</span></div>'
+      +   '</div>'
+      + '</div>'
+      + (extenso?('<div class="rm-ext">São: <b>'+esc(extenso)+'</b>.</div>'):'')
+      + '<div class="rm-sit">'+(divida>0 ? ('Saldo de propinas em dívida nesta data: <b>'+mz2(divida)+' MT</b>') : 'Sem propinas em dívida nesta data.')+'</div>'
       + '<div class="ass"><div><div class="ln2">A Tesouraria</div></div><div><div class="ln2">Assinatura e carimbo</div></div></div>'
-      + '<div class="rod"><span>Emitido por: <strong>'+esc(window.__docEmitente())+'</strong> em '+esc(new Date().toLocaleString('pt-PT'))+'</span>'
-      +   '<span>'+((quem && quem!=='—' && quem!==window.__docEmitente())?('Pagamento registado por: '+esc(quem)):'Documento processado por computador')+'</span></div>';
+      + '<div class="rod"><span>'+esc(cidade)+' · Emitido por: <strong>'+esc(window.__docEmitente())+'</strong> em '+esc(new Date().toLocaleString('pt-PT'))+'</span>'
+      +   '<span>'+((quem && quem!=='—' && quem!==window.__docEmitente())?('Pagamento registado por: '+esc(quem)):'Documento processado por computador')+'</span></div>'
+      + '</div>';
 
     if(soFolha) return window.__docDuplicado(corpo);   /* v6.234: para os recibos em lote */
     var html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Recibo '+esc(cod)+'</title>'
@@ -48392,6 +48450,32 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     +'.a4dup .ass{margin-top:16px;font-size:10px}'
     +'.a4dup .rod{margin-top:8px;padding-top:4px;font-size:8.5px}'
     +'@media print{.a4dup{box-shadow:none;margin:0;break-inside:avoid;page-break-inside:avoid}.a4dup+.a4dup{break-before:page;page-break-before:always}}'
+    /* v6.269 — recibo moderno */
+    +'.rm{font-family:Arial,Helvetica,sans-serif;line-height:1.4;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    +'.meia:has(.rm)>.via{display:none}'
+    +'.rm .cab{border-bottom:2px solid #1e293b;align-items:stretch;padding-bottom:.6em;margin-bottom:.8em}'
+    +'.rm .cab .esc{letter-spacing:.02em}'
+    +'.rm .cab .dir{border:1.5px solid #1e293b;border-radius:6px;padding:.45em .9em;min-width:14em;background:rgba(255,255,255,.88)}'
+    +'.rm .cab .tp{font-size:1.3em;font-weight:800;letter-spacing:.12em}'
+    +'.rm-via{display:inline-block;font-size:.72em;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#fff;background:#1e293b;padding:.15em .6em;border-radius:3px;margin-bottom:.35em}'
+    +'.rm-gr{display:grid;grid-template-columns:1fr 1fr;gap:.8em;margin:.2em 0 .8em}'
+    +'.rm-bx{border:1px solid #cbd5e1;border-radius:6px;padding:.45em .8em;background:rgba(255,255,255,.85)}'
+    +'.rm-h{font-size:.74em;text-transform:uppercase;letter-spacing:.08em;color:#64748b;font-weight:700;margin-bottom:.15em}'
+    +'.rm-v{font-size:1.1em;font-weight:700}'
+    +'.rm-s{font-size:.92em;color:#334155}'
+    +'table.rm-t{width:100%;border-collapse:collapse;margin:0 0 .8em}'
+    +'.rm-t th{background:#1e293b;color:#fff;font-size:.8em;text-transform:uppercase;letter-spacing:.06em;padding:.5em .6em;text-align:left}'
+    +'.rm-t td{border-bottom:1px solid #cbd5e1;padding:.28em .6em;background:rgba(255,255,255,.7)}'
+    +'.rm-t .v{text-align:right;white-space:nowrap}'
+    +'.rm-fim{display:grid;grid-template-columns:1.25fr 1fr;gap:.8em;align-items:start}'
+    +'.rm-pg>div:not(.rm-h){display:flex;justify-content:space-between;gap:1em;padding:.12em 0;border-bottom:1px dotted #cbd5e1}'
+    +'.rm-pg>div:last-child{border-bottom:none}'
+    +'.rm-tot{border:1.5px solid #1e293b;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.88)}'
+    +'.rm-tot div{display:flex;justify-content:space-between;padding:.32em .8em}'
+    +'.rm-tot .g{background:#1e293b;color:#fff;font-weight:800;font-size:1.15em}'
+    +'.rm-ext{margin:.7em 0 .2em}'
+    +'.rm-sit{font-size:.92em;color:#334155}'
+    +'.rm .ass{margin-top:1.4em}'
     +'</style>';
 
   window.__docMarca = function(){
@@ -48426,7 +48510,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     return '—';
   };
   window.__docDuplicado = function(corpo){
-    function via(rotulo){ return '<div class="meia">'+window.__docMarca()+'<div class="via">'+rotulo+'</div><div class="corpo">'+corpo+'</div></div>'; }
+    function via(rotulo){ return '<div class="meia">'+window.__docMarca()+'<div class="via">'+rotulo+'</div><div class="corpo">'+String(corpo).split('%%VIA%%').join(rotulo)+'</div></div>'; }
     return '<div class="a4dup">'+via('Via do encarregado')+'<div class="corte"><span>&#9986; corte aqui</span></div>'+via('Via da escola')+'</div>'
       +'<script>(function(){ function caber(){ var limite=Math.round(262*96/25.4);'
       +' document.querySelectorAll(".a4dup").forEach(function(p){ var cs=p.querySelectorAll(".corpo"), fs=11;'
