@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.265</span>
+    <span class="logo-ver">v6.266</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -50690,6 +50690,59 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   };
 })();
 </script>
+</script>
+<script>
+/* ═══ v6.266 — Candidaturas → «Matricular» vai para o assistente do PRÓXIMO ano ═══
+   Antes abria o formulário «Novo aluno», que mete o aluno numa turma do ano EM CURSO
+   (caso Ayah Dadá Ussene, 26/11/2026: entrou em 2026 em vez de 2027). Com as renovações
+   abertas, pergunta-se o ano: o próximo (assistente de inscrição, com comprovativo, plano
+   e termo) ou, só se for mesmo isso, o ano em curso (formulário antigo). ═══ */
+(function(){
+  if(window.__candWzProx) return; window.__candWzProx=true;
+  function T(m){ try{ toast(m); }catch(e){} }
+  function abertas(){ try{ return !(CONFIG.renovacoes && CONFIG.renovacoes.fechado); }catch(e){ return false; } }
+  async function abrirAssistente(id){
+    try{ go('renovacoes'); }catch(e){}
+    for(var i=0;i<40;i++){
+      var L=window.__renovCands||[];
+      if(L.some(function(x){ return String(x.id)===String(id); })) break;
+      await new Promise(function(r){ setTimeout(r,250); });
+    }
+    if(!(window.__renovCands||[]).some(function(x){ return String(x.id)===String(id); })){ T('Não foi possível abrir a candidatura no assistente. Abra Renovações e '+'Matrículas'+' e use o botão da candidatura.'); return; }
+    window.__renovNovo(id);
+  }
+  function escolher(c, orig){
+    var act=window.__anoActivo(), prox=act+1;
+    var old=document.getElementById('m-cand-ano'); if(old) old.remove();
+    var d=document.createElement('div'); d.id='m-cand-ano';
+    d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px';
+    d.innerHTML='<div style="background:var(--card);color:var(--t);border:1px solid var(--b);border-radius:16px;max-width:460px;width:100%;padding:20px">'
+      +'<h3 style="margin:0 0 6px;font-size:17px">Matricular para que ano?</h3>'
+      +'<div style="font-size:13px;color:var(--t2);margin-bottom:14px">'+(window.__escH?window.__escH(c.nome):String(c.nome).replace(/[<>&"]/g,''))+'</div>'
+      +'<button id="m-cand-prox" class="btn btn-p" style="width:100%;justify-content:center;margin-bottom:8px"><i class="ti ti-calendar-plus"></i> Ano lectivo '+prox+' (recomendado)</button>'
+      +'<div style="font-size:11px;color:var(--t3);margin:-2px 0 12px">Ficha completa, comprovativo, plano de pagamento e termo. A turma é atribuída depois.</div>'
+      +'<button id="m-cand-act" class="btn btn-g btn-sm" style="width:100%;justify-content:center">Ano em curso ('+act+') — entra já numa turma de '+act+'</button>'
+      +'<div style="text-align:right;margin-top:12px"><button id="m-cand-x" class="btn btn-g btn-sm">Cancelar</button></div></div>';
+    document.body.appendChild(d);
+    document.getElementById('m-cand-x').onclick=function(){ d.remove(); };
+    document.getElementById('m-cand-prox').onclick=function(){ d.remove(); abrirAssistente(c.id); };
+    document.getElementById('m-cand-act').onclick=function(){
+      if(!confirm('Matricular '+c.nome+' no ano em curso ('+act+')?\n\nO aluno entra já numa turma de '+act+' e paga as propinas de '+act+'. Para '+prox+' use a outra opção.')) return;
+      d.remove(); orig(c.id);
+    };
+  }
+  function instalar(){
+    var orig=window.matricularCandidatura;
+    if(typeof orig!=='function' || orig.__wzProx) return;
+    var novo=function(id){
+      var c=(typeof CANDIDATURAS!=='undefined'?CANDIDATURAS:[]).find(function(x){ return String(x.id)===String(id); });
+      if(!c || c.estado!=='aprovado' || !abertas() || typeof window.__renovNovo!=='function' || typeof window.__anoActivo!=='function') return orig(id);
+      escolher(c, orig);
+    };
+    novo.__wzProx=true; window.matricularCandidatura=novo;
+  }
+  instalar(); setInterval(instalar, 3000);
+})();
 </script>
 </body>
 </html>
