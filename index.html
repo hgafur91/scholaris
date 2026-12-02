@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.264</span>
+    <span class="logo-ver">v6.265</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -50638,7 +50638,8 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var X=function(k){ return mod===k?'<strong>X</strong>':''; };
       var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Comprovativo, Plano e Termo — '+e(a.nome_completo)+'</title><style>'
         +'body{font-family:"Times New Roman",Georgia,serif;color:#111;margin:0;background:#fff;font-size:13px;line-height:1.45}'
-        +'.pg{padding:2mm 0 6mm;page-break-after:always}.pg:last-child{page-break-after:auto}'
+        +'.pg{padding:2mm 0 6mm}.pg+.pg{page-break-before:always;break-before:page}'
+        +'@media screen{.pg+.pg{border-top:3px dashed #9aa;margin-top:26px;padding-top:22px}}'
         +'.cab{display:flex;align-items:center;gap:14px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}.cab img{height:52px}.sei{font-size:12px}.esc{font-size:17px;font-weight:bold;letter-spacing:.03em}'
         +'h1{font-size:16px;text-align:center;margin:6px 0 14px;text-transform:uppercase}'
         +'table{width:100%;border-collapse:collapse;margin:8px 0}td,th{border:1px solid #444;padding:5px 7px;font-size:12px;vertical-align:top}th{background:#eee;text-align:left}.n{text-align:right;white-space:nowrap}'
