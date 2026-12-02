@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.262</span>
+    <span class="logo-ver">v6.263</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -6572,7 +6572,7 @@ async function loadDadosEscola() {
     // 5. Carregar alunos com matrículas
     const { data: alunosDB } = await window._supabase
       .from('alunos')
-      .select('*, matriculas(turma_id, ano_lectivo_id)')
+      .select('*, matriculas(turma_id, ano_lectivo_id, classe, estado, grupo, modalidade_pagamento)')
       .eq('escola_id', eid)
       .eq('ativo', true);
     if (alunosDB?.length) {
@@ -6597,6 +6597,9 @@ async function loadDadosEscola() {
           _dbId: a.id,
           _encDbId: a.encarregado_id || null,
           _turmaDbId: matricula?.turma_id || null,
+          _classeMat: (matricula && matricula.classe) || null,
+          _grupoMat: (matricula && matricula.grupo) || null,
+          modalidade: (matricula && matricula.modalidade_pagamento) || 'mensal',
           classe: turmaDB ? (turmaDB.nome?.charAt(0) + 'ª Classe') : '',
           ingresso: a.created_at ? new Date(a.created_at).getFullYear() : new Date().getFullYear(),
           _matriculaAnos: Array.isArray(a.matriculas) ? a.matriculas.map(function(m){return m.ano_lectivo_id;}).filter(Boolean) : [],
@@ -47340,7 +47343,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
             return '<tr><td style="font-weight:600">'+esc(al.nome_completo||'—')+'</td><td>'+esc(al.numero_aluno||'—')+'</td><td>'+(m.classe!=null?nomeClasse(m.classe):'—')+'</td>'
               +'<td>'+(m.estado==='pendente'?'<span class="badge bwn">Por aprovar</span>':'<span class="badge bok">Aprovado</span>')+'</td>'
               +'<td>'+(m.isenta_matricula?'<span class="badge bok">Isenta · campanha</span>':estadoPag(PG,al.numero_aluno,'matricula'))+'</td>'
-              +'<td style="text-align:right">'+((faltam.length&&!fech)?('<button class="btn btn-p btn-sm" data-n="'+esc(al.numero_aluno)+'" onclick="window.__renovPagarAbrir(this.dataset.n)"><i class="ti ti-cash"></i> Registar pagamento</button>'):'')+'</td></tr>'; }).join('')
+              +'<td style="text-align:right;white-space:nowrap"><button class="btn btn-g btn-sm" title="Termo de Responsabilidade e Plano de Pagamento" data-a="'+esc(m.aluno_id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button> '+((faltam.length&&!fech)?('<button class="btn btn-p btn-sm" data-n="'+esc(al.numero_aluno)+'" onclick="window.__renovPagarAbrir(this.dataset.n)"><i class="ti ti-cash"></i> Registar pagamento</button>'):'')+'</td></tr>'; }).join('')
           :'<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--t3)">Ainda não há novos matriculados.</td></tr>')
         +'</tbody></table></div></div>';
     } else if(tab==='aprovar'){
@@ -47463,43 +47466,30 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   };
 
   /* ── Parte 2: renovar um aluno para o ano seguinte ── */
-  window.__renovAbrir=function(localId){
+  window.__renovAbrir=async function(localId){
     if(fechado()){ t('Renovações e matrículas fechadas'); return; }
     var a=alunoLocal(localId); if(!a) return;
-    var prox=proximoAno(), activo=window.__anoActivo(), c=classeDe(a)||0, d=dividaActual(a), aut=autorizacao(a);
+    var activo=window.__anoActivo(), c=classeDe(a)||0, d=dividaActual(a), aut=autorizacao(a);
     var campD=permiteDivida();
     var precisa=d.total>0 && !aut && !campD;
     if(precisa && !podeAutorizar()){ t('Este aluno tem dívida: a renovação precisa de autorização do director ou do gestor'); return; }
     var isento=!!(a.isencoes&&a.isencoes.inscricao), campR=isento?null:isentaRenovacao();
-    var old=document.getElementById('m-renovar'); if(old) old.remove();
+    var r=await sb().from('alunos').select('id,nome_completo,data_nascimento,genero,bi_numero,naturalidade,encarregado_id,encarregado_nome,encarregado_tel,encarregado_email,encarregado_bi,ficha').eq('id',a._dbId).single();
+    if(r.error){ t('Não foi possível abrir a ficha do aluno: '+r.error.message); return; }
+    var enc=null;
+    if(r.data.encarregado_id){ var re=await sb().from('encarregados').select('id,nome,tel,email,rel,bi,prof,morada').eq('id',r.data.encarregado_id).limit(1); enc=(re.data&&re.data[0])||null; }
     window.__renovCtx={ id:a.id, camp:campR?campR.id:null };
-    var alvo=((window.__renovRepetem||{})[a._dbId]?c:Math.min((c||0)+1,classeFinal()));
-    var opts=classes().map(function(k){ return '<option value="'+k+'"'+(k===alvo?' selected':'')+'>'+nomeClasse(k)+'</option>'; }).join('');
-    var hoje=new Date().toISOString().slice(0,10);
-    var html='<div id="m-renovar" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px" onclick="if(event.target===this)this.remove()">'
-      +'<div style="background:var(--card);border:1px solid var(--b);border-radius:16px;padding:20px;width:560px;max-width:100%;max-height:92vh;overflow:auto">'
-      +'<h3 style="margin:0 0 4px;font-size:17px">Renovar para '+prox+'</h3>'
-      +'<div style="font-size:12px;color:var(--t2);margin-bottom:12px">'+esc(a.nome)+' · '+esc(a.num)+' · Turma '+esc(a.turma||'—')+' em '+activo+'</div>'
-      +(d.total>0?('<div class="ib-box ib-am" style="margin-bottom:12px"><i class="ti ti-alert-triangle"></i><span>Este aluno tem dívida de <strong>'+mz(d.total)+' MZM</strong> em '+activo+(d.meses.length?(' (propinas: '+d.meses.join(', ')+')'):'')+'. '
+    var topo=(d.total>0?('<div class="ib-box ib-am" style="margin-bottom:12px"><i class="ti ti-alert-triangle"></i><span>Este aluno tem dívida de <strong>'+mz(d.total)+' MZM</strong> em '+activo+(d.meses.length?(' (propinas: '+d.meses.join(', ')+')'):'')+'. '
           +(aut?('Renovação autorizada por <strong>'+esc(aut.por||'—')+'</strong>.')
              :campD?('A campanha «'+esc(campD.nome)+'» permite renovar com dívida. A dívida mantém-se.')
              :'A renovação precisa da autorização do director ou do gestor.')+'</span></div>'):'')
-      +(precisa?'<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin-bottom:12px"><input type="checkbox" id="rn-autorizo"> Autorizo a renovação apesar da dívida</label>':'')
-      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">'
-      +'<div><div class="fl">Classe em '+prox+'</div><select id="rn-classe" class="ffi" onchange="window.__renovValor()">'+opts+'</select></div>'
-      +'<div><div class="fl">Renovação '+prox+'</div><div id="rn-valor" class="ffi" style="font-weight:800">—</div></div></div>'
-      +(campR?'<div style="'+CAIXA_VERDE+';color:var(--g);font-size:13px"><i class="ti ti-gift"></i> Campanha «'+esc(campR.nome)+'»: renovação isenta — não há nada a pagar.</div>'
-       :isento?'<div class="ib-box ib-blue" style="margin-bottom:12px">Aluno isento de renovação.</div>'
-        :('<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px"><input type="checkbox" id="rn-pagar" checked data-p="rn-pag" onchange="document.getElementById(this.dataset.p).style.display=this.checked?this.dataset.v:this.dataset.n" data-v="grid" data-n="none"> Registar agora o pagamento da renovação</label>'
-          +'<div id="rn-pag" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px">'
-          +'<div><div class="fl">Canal</div><select id="rn-canal" class="ffi"><option value="numerario">Numerário (Caixa)</option><option value="pos">POS / Multibanco</option><option value="transferencia">Transferência Bancária</option><option value="deposito">Depósito Bancário</option></select></div>'
-          +'<div><div class="fl">Referência</div><input id="rn-ref" class="ffi" placeholder="Nº do talão / transferência"></div>'
-          +'<div><div class="fl">Data</div><input id="rn-data" type="date" class="ffi" value="'+hoje+'"></div></div>'))
-      +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-g btn-sm" data-m="m-renovar" onclick="document.getElementById(this.dataset.m).remove()">Cancelar</button>'
-      +'<button id="rn-go" class="btn btn-p btn-sm" onclick="window.__renovConfirmar()"><i class="ti ti-check"></i> Confirmar renovação</button></div>'
-      +'</div></div>';
-    var w=document.createElement('div'); w.innerHTML=html; document.body.appendChild(w.firstChild);
-    window.__renovValor();
+      +(precisa?'<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin-bottom:12px"><input type="checkbox" id="rn-autorizo"> Autorizo a renovação apesar da dívida</label>':'');
+    var classeSug=(window.__renovRepetem||{})[a._dbId]?c:Math.min((c||0)+1,classeFinal());
+    wzAbrir({ modo:'renovar', aluno:a, row:r.data, classe:classeSug, topo5:topo, isentoAluno:isento });
+    wzPreencher(r.data, enc);
+    if(a._grupoMat && classeSug>=10) window.__wzGrupo(a._grupoMat);
+    if(a.modalidade && a.modalidade!=='mensal') window.__wzModalidade(a.modalidade);
+    window.__wzProcurarEnc();
   };
   window.__renovValor=function(){
     var el=document.getElementById('rn-valor'), sel=document.getElementById('rn-classe'); if(!el||!sel) return;
@@ -47521,24 +47511,29 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var ck=document.getElementById('rn-autorizo'); if(!ck||!ck.checked){ t('Marque «Autorizo a renovação apesar da dívida» para continuar'); return; }
       autorizarAgora=true;
     }
-    var classe=parseInt(document.getElementById('rn-classe').value,10);
+    var classe=parseInt(wzV('in-classe'),10);
+    var grupo=classe>=10?(wzV('in-grupo')||null):null, modalidade=wzV('in-modal')||'mensal';
+    if(classe>=10 && !grupo){ t('Escolha o grupo (A, B ou C)'); return; }
+    if(!wzV('in-enome') || !wzV('in-etel')){ t('Nome e telefone do encarregado são obrigatórios'); return; }
     await refrescarCampanhas();
     var isentoB=!!(a.isencoes&&a.isencoes.inscricao), campR=isentoB?null:isentaRenovacao();
-    if((window.__renovCtx||{}).camp && !campR){ t('A campanha de isenção terminou entretanto. Abra a renovação outra vez para ver o valor a pagar.'); var mo=document.getElementById('m-renovar'); if(mo) mo.remove(); window.rRenovacoes(); return; }
+    if((window.__renovCtx||{}).camp && !campR){ t('A campanha de isenção terminou entretanto. Abra a renovação outra vez para ver o valor a pagar.'); var mo=document.getElementById('m-inscrever'); if(mo) mo.remove(); window.rRenovacoes(); return; }
     var isento=isentoB || !!campR;
-    var pagar=!isento && document.getElementById('rn-pagar') && document.getElementById('rn-pagar').checked;
-    var canal=pagar?document.getElementById('rn-canal').value:null, ref=pagar?(document.getElementById('rn-ref').value||'').trim():'', data=pagar?(document.getElementById('rn-data').value||new Date().toISOString().slice(0,10)):null;
+    var pagar=!isento && document.getElementById('in-pagar') && document.getElementById('in-pagar').checked;
+    var canal=pagar?wzV('in-canal'):null, ref=pagar?wzV('in-ref'):'', data=pagar?(wzV('in-data')||new Date().toISOString().slice(0,10)):null;
     if(pagar && (canal==='transferencia'||canal==='deposito') && !ref){ t('Indique a referência da transferência ou do depósito'); return; }
     var valor=precoProx(classe,'inscricao');
-    var go=document.getElementById('rn-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
+    var go=document.getElementById('in-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
     var hojeD=new Date().toISOString().slice(0,10);
     var aprovaJa=podeAutorizar(), agoraISO=new Date().toISOString();
     var rm=await sb().from('matriculas').insert({ escola_id:escId(), aluno_id:a._dbId, ano_lectivo_id:idProx, classe:classe, turma_id:null,
       estado:aprovaJa?'activa':'pendente', data_matricula:hojeD, registado_por:quem(),
       aprovado_por:aprovaJa?quem():null, aprovado_em:aprovaJa?agoraISO:null,
-      isenta_renovacao:!!campR, campanha_id:(campR?campR.id:(campDiv&&d.total>0?campDiv.id:null)) }).select();
+      isenta_renovacao:!!campR, campanha_id:(campR?campR.id:(campDiv&&d.total>0?campDiv.id:null)), grupo:grupo, modalidade_pagamento:modalidade }).select();
     if(rm.error){ t(/duplicate|unique/i.test(rm.error.message)?('Este aluno já está renovado para '+prox):('Erro ao renovar: '+rm.error.message)); if(go){ go.disabled=false; go.style.opacity=1; } return; }
     var msg=(aprovaJa?'Renovado para ':'Renovação registada para ')+prox+' ('+nomeClasse(classe)+')'+(aprovaJa?'':' — aguarda aprovação do gestor ou do director');
+    msg+=await wzGravarFichaRenovacao(a);
+    try{ await sb().rpc('recalcular_desconto_irmaos',{ p_aluno:a._dbId, p_ano_lectivo:idProx }); }catch(e){}
     if(autorizarAgora){ try{ await registarAutorizacao(a,d); msg+=' · com autorização'; }catch(e){ msg+=' — atenção: a autorização não foi gravada'; } }
     if(campR) msg+=' · renovação isenta (campanha «'+campR.nome+'»)';
     if(campDiv && d.total>0 && !aut) msg+=' · com dívida de '+mz(d.total)+' MZM, permitida pela campanha «'+campDiv.nome+'»';
@@ -47558,67 +47553,321 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       }
     }
     try{ if(typeof logAudit==='function') logAudit('RENOVACAO', a.nome+' ('+a.num+')', msg); }catch(e){}
-    var m=document.getElementById('m-renovar'); if(m) m.remove();
+    var m=document.getElementById('m-inscrever'); if(m) m.remove();
     t(msg);
+    try{ await window.__termoPlano(a._dbId); }catch(e){}
     window.rRenovacoes();
   };
+  /* renovação: actualizar a ficha do aluno e o encarregado com o que foi confirmado no assistente */
+  async function wzGravarFichaRenovacao(a){
+    try{
+      var ctx=window.__renovNovoCtx||{}, ficha=wzFicha(), ebi=wzV('in-ebi'), enome=wzV('in-enome'), etel=wzV('in-etel'), eemail=wzV('in-eemail');
+      var morada=[wzV('in-eend'),wzV('in-enum')].filter(Boolean).join(', nº ')||null;
+      var encId=(ctx.enc&&ctx.enc.id)||ctx.encIdConhecido||null;
+      var encRow={ nome:enome, tel:etel||null, email:eemail||null, rel:wzV('in-erel')||'Familiar', bi:ebi||null, prof:wzV('in-eprof')||null, morada:morada };
+      if(encId){ var ue=await sb().from('encarregados').update(encRow).eq('id',encId); if(ue.error) throw ue.error; }
+      else {
+        var ul=await sb().from('encarregados').select('num').eq('escola_id',escId()).like('num','ENC%').order('num',{ascending:false}).limit(1);
+        var n=(ul.data&&ul.data[0])?(parseInt(String(ul.data[0].num).replace(/[^0-9]/g,''),10)||0):0;
+        var ei=await sb().from('encarregados').insert(Object.assign({ escola_id:escId(), num:'ENC'+String(n+1).padStart(6,'0') }, encRow)).select().single();
+        if(ei.error) throw ei.error; encId=ei.data.id;
+      }
+      var upd={ nome_completo:wzV('in-nome')||a.nome, data_nascimento:wzV('in-nasc')||null, genero:wzV('in-genero')||null, naturalidade:wzV('in-natural')||null,
+        encarregado_id:encId, encarregado_nome:enome, encarregado_tel:etel||null, encarregado_email:eemail||null, encarregado_bi:ebi||null, ficha:ficha };
+      if(wzV('in-bi')) upd.bi_numero=wzV('in-bi');
+      var ua=await sb().from('alunos').update(upd).eq('id',a._dbId);
+      if(ua.error) throw ua.error;
+      a.nome=upd.nome_completo; a.enc=enome; a.encTel=etel; a.encEmail=eemail; a._encDbId=encId; if(upd.bi_numero) a.bi=upd.bi_numero;
+      return ' · ficha actualizada';
+    }catch(e){ return ' — atenção: a ficha do aluno não foi actualizada ('+((e&&e.message)||e)+')'; }
+  }
 
-  /* ── Parte 3: inscrever um aluno novo para o ano seguinte (mesmos campos do formulário Novo Aluno) ── */
-  window.__renovNovo=function(candId){
+  /* ── v6.282: inscrever um aluno novo — ASSISTENTE em 5 passos, igual à ficha em papel
+     (Dados do aluno · Filiação · Informação médica · Classe, grupo e pagamento · Confirmação).
+     Todos os campos vivem no mesmo modal (passos escondidos), por isso __renovNovoConfirmar
+     continua a ler os mesmos ids. ── */
+  var WZ_PASSOS=['Dados do aluno','Filiação','Informação médica','Classe e pagamento','Confirmação'];
+  window.__renovNovo=function(candId){ wzAbrir({ modo:'novo', candId:candId }); };
+  /* cfg: { modo:'novo'|'renovar', candId?, aluno?, row?, classe?, topo5?, isentoAluno? } */
+  function wzAbrir(cfg){
     if(fechado()){ t('Renovações e matrículas fechadas'); return; }
-    var c=candId?((window.__renovCands||[]).find(function(x){ return String(x.id)===String(candId); })||null):null;
+    var renov=cfg.modo==='renovar', candId=cfg.candId;
+    var c=(!renov&&candId)?((window.__renovCands||[]).find(function(x){ return String(x.id)===String(candId); })||null):null;
     var prox=proximoAno(), hoje=new Date().toISOString().slice(0,10);
-    var classeC=c?parseInt(String(c.classe_desejada||'').replace(/[^0-9]/g,''),10):0;
+    var classeC=renov?(cfg.classe||0):(c?parseInt(String(c.classe_desejada||'').replace(/[^0-9]/g,''),10):0);
     var gen=c&&c.genero?String(c.genero).charAt(0).toUpperCase():'';
     var old=document.getElementById('m-inscrever'); if(old) old.remove();
-    window.__renovNovoCtx={ cand:c?c.id:null };
-    function campo(rot, inner){ return '<div><div class="fl">'+rot+'</div>'+inner+'</div>'; }
+    window.__renovNovoCtx={ cand:c?c.id:null, passo:1, enc:null, modo:cfg.modo, alunoDbId:renov?cfg.row.id:null,
+      encIdConhecido:renov?(cfg.row.encarregado_id||null):null, isentoAluno:!!cfg.isentoAluno };
+    function campo(rot, inner, larga){ return '<div'+(larga?' style="grid-column:1/-1"':'')+'><div class="fl">'+rot+'</div>'+inner+'</div>'; }
     function inp(id, val, extra){ return '<input id="'+id+'" class="ffi" value="'+esc(val||'')+'"'+(extra||'')+'>'; }
-    var opts=classes().map(function(k){ return '<option value="'+k+'"'+(k===(classeC||classes()[0])?' selected':'')+'>'+nomeClasse(k)+'</option>'; }).join('');
-    var rels=['Pai','Mãe','Avô/Avó','Tio/Tia','Irmão/Irmã','Outro'];
-    var grid='display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px';
-    var sec='font-size:12px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:4px 0 6px';
-    var html='<div id="m-inscrever" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px" onclick="if(event.target===this)this.remove()">'
-      +'<div style="background:var(--card);border:1px solid var(--b);border-radius:16px;padding:20px;width:640px;max-width:100%;max-height:92vh;overflow:auto">'
-      +'<h3 style="margin:0 0 4px;font-size:17px">Matricular para '+prox+'</h3>'
-      +'<div style="font-size:12px;color:var(--t2);margin-bottom:12px">'+(c?('Candidatura aprovada de '+esc(c.nome)):'Aluno novo')+' · a turma é atribuída depois</div>'
-      +'<div style="'+sec+'">Aluno</div><div style="'+grid+'">'
-      +campo('Nome completo *', inp('in-nome', c&&c.nome))
+    var rels=['Mãe','Pai','Avô/Avó','Tio/Tia','Irmão/Irmã','Outro'];
+    var grid='display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px';
+    var sec='font-size:12px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:6px 0 6px';
+    function pessoa(px, titulo){
+      return '<div style="'+sec+'">'+titulo+'</div><div style="'+grid+'">'
+        +campo('Nome completo', inp('in-'+px+'nome',''))
+        +campo('Telefone(s)', inp('in-'+px+'tel','',' placeholder="84… / 87…"'))
+        +campo('Endereço', inp('in-'+px+'end',''))
+        +campo('Nº', inp('in-'+px+'num',''))
+        +campo('Profissão', inp('in-'+px+'prof',''))
+        +campo('Local de trabalho', inp('in-'+px+'trab',''))
+        +'</div>';
+    }
+    var LC=classes(); if(isNaN(classeC)||LC.indexOf(classeC)<0) classeC=LC[0];
+    var cls=LC.map(function(k){ return '<button type="button" class="wz-cl" data-k="'+k+'" onclick="window.__wzClasse(this.dataset.k)" style="padding:14px 0;border-radius:12px;border:2px solid var(--b);background:var(--card2);font-size:16px;font-weight:800;cursor:pointer;color:var(--t)">'+(k===0?'Pré':(k+'ª'))+'</button>'; }).join('');
+    var opts=LC.map(function(k2){ return '<option value="'+k2+'"'+(k2===classeC?' selected':'')+'>'+nomeClasse(k2)+'</option>'; }).join('');
+    var GR=window.__GRUPOS_CURSO;
+    var grs=Object.keys(GR).map(function(g){
+      return '<button type="button" class="wz-gr" data-g="'+g+'" onclick="window.__wzGrupo(this.dataset.g)" style="text-align:left;padding:12px;border-radius:12px;border:2px solid var(--b);background:var(--card2);cursor:pointer;color:var(--t)">'
+        +'<div style="font-weight:800;font-size:14px;margin-bottom:4px">Grupo '+g+'</div><div style="font-size:12px;color:var(--t2);line-height:1.5">'+GR[g].join('<br>')+'</div></button>';
+    }).join('');
+    var MOD=window.__MODALIDADES;
+    var mods=Object.keys(MOD).map(function(m){
+      return '<button type="button" class="wz-md" data-m="'+m+'" onclick="window.__wzModalidade(this.dataset.m)" style="text-align:left;padding:10px 12px;border-radius:12px;border:2px solid var(--b);background:var(--card2);cursor:pointer;color:var(--t)">'
+        +'<div style="font-weight:800;font-size:13px">'+MOD[m].nome+'</div><div style="font-size:11px;color:var(--t2)">'+MOD[m].desc+'</div></button>';
+    }).join('');
+    var passosNav=WZ_PASSOS.map(function(p,i){ return '<div class="wz-nav" data-s="'+(i+1)+'" style="flex:1;min-width:0;text-align:center;font-size:11px;font-weight:700;padding:6px 2px;border-bottom:3px solid var(--b);color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(i+1)+'. '+p+'</div>'; }).join('');
+    var html='<div id="m-inscrever" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px">'
+      +'<div style="background:var(--card);border:1px solid var(--b);border-radius:16px;padding:20px;width:760px;max-width:100%;max-height:94vh;overflow:auto">'
+      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h3 style="margin:0 0 4px;font-size:17px">'+(renov?'Renovação de matrícula':'Ficha de matrícula')+' — '+prox+'</h3>'
+      +'<div style="font-size:12px;color:var(--t2);margin-bottom:10px">'+(renov?(esc(cfg.aluno.nome)+' · '+esc(cfg.aluno.num)+' · Turma '+esc(cfg.aluno.turma||'—')+' em '+window.__anoActivo()+' · confirme e actualize os dados'):((c?('Candidatura aprovada de '+esc(c.nome)):'Aluno novo')+' · a turma é atribuída depois'))+'</div></div>'
+      +'<button class="btn btn-g btn-sm" data-m="m-inscrever" onclick="if(confirm(\'Fechar a ficha? O que foi preenchido perde-se.\'))document.getElementById(this.dataset.m).remove()"><i class="ti ti-x"></i></button></div>'
+      +'<div style="display:flex;gap:4px;margin-bottom:14px">'+passosNav+'</div>'
+
+      /* 1 — Dados do aluno */
+      +'<div class="wz-p" data-s="1"><div style="'+grid+'">'
+      +campo('Nome completo *', inp('in-nome', c&&c.nome), true)
+      +campo('Apelido', inp('in-apelido',''))
+      +campo('Sexo', '<select id="in-genero" class="ffi"><option value="M"'+(gen==='M'?' selected':'')+'>Masculino</option><option value="F"'+(gen==='F'?' selected':'')+'>Feminino</option></select>')
       +campo('Data de nascimento *', inp('in-nasc', c&&c.nasc, ' type="date"'))
-      +campo('Género', '<select id="in-genero" class="ffi"><option value="M"'+(gen==='M'?' selected':'')+'>Masculino</option><option value="F"'+(gen==='F'?' selected':'')+'>Feminino</option></select>')
-      +campo('Nº do BI *', inp('in-bi', ''))
-      +'</div>'
-      +'<div style="'+sec+'">Encarregado</div><div style="'+grid+'">'
-      +campo('Nome *', inp('in-enome', c&&c.encarregado))
+      +campo('B.I. / Cédula nº *', inp('in-bi', ''))
+      +campo('Data de emissão', inp('in-biemis', '', ' type="date"'))
+      +campo('Nacionalidade', inp('in-nac', 'Moçambicana'))
+      +campo('Local de nascimento', inp('in-local', 'Maputo'))
+      +campo('Natural de', inp('in-natural', 'Maputo'))
+      +campo('Endereço completo', inp('in-end',''), true)
+      +campo('Nº', inp('in-casa',''))
+      +campo('Bairro', inp('in-bairro',''))
+      +campo('Telefone', inp('in-tel',''))
+      +'</div></div>'
+
+      /* 2 — Filiação e encarregado */
+      +'<div class="wz-p" data-s="2" style="display:none">'
+      +pessoa('p','Pai')+pessoa('m','Mãe')
+      +'<div style="'+sec+';display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Encarregado de educação</span>'
+      +'<span style="display:flex;gap:6px;text-transform:none;letter-spacing:0"><button type="button" class="btn btn-g btn-sm" onclick="window.__wzCopiarEnc(\'m\')">É a mãe</button><button type="button" class="btn btn-g btn-sm" onclick="window.__wzCopiarEnc(\'p\')">É o pai</button></span></div>'
+      +'<div style="'+grid+'">'
+      +campo('Nome completo *', inp('in-enome', c&&c.encarregado))
       +campo('Parentesco', '<select id="in-erel" class="ffi">'+rels.map(function(r){ return '<option>'+r+'</option>'; }).join('')+'</select>')
-      +campo('Telefone *', inp('in-etel', c&&c.tel))
+      +campo('B.I. nº', inp('in-ebi','',' onchange="window.__wzProcurarEnc()"'))
+      +campo('Telefone(s) *', inp('in-etel', c&&c.tel))
       +campo('Email', inp('in-eemail', c&&c.email))
+      +campo('Endereço', inp('in-eend',''))
+      +campo('Nº', inp('in-enum',''))
+      +campo('Profissão', inp('in-eprof',''))
+      +campo('Local de trabalho', inp('in-etrab',''))
+      +'</div><div id="in-irmaos"></div></div>'
+
+      /* 3 — Informação médica */
+      +'<div class="wz-p" data-s="3" style="display:none">'
+      +'<div class="fl">Condição de saúde do aluno</div><textarea id="in-saude" class="ffi" rows="4" style="width:100%;resize:vertical" placeholder="Ex.: bronquite asmática, alergias, medicação habitual… Deixe em branco se não houver nada a registar."></textarea>'
       +'</div>'
-      +'<div style="'+sec+'">'+prox+'</div><div style="'+grid+'">'
-      +campo('Classe em '+prox, '<select id="in-classe" class="ffi" onchange="window.__renovNovoValores()">'+opts+'</select>')
-      +campo('Matrícula', '<div id="in-mat" class="ffi" style="font-weight:800">—</div>')
-      +'</div>'
+
+      /* 4 — Classe, grupo e forma de pagamento */
+      +'<div class="wz-p" data-s="4" style="display:none">'
+      +'<div style="'+sec+'">Pretende matricular-se na</div>'
+      +'<select id="in-classe" style="display:none" onchange="window.__renovNovoValores()">'+opts+'</select>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin-bottom:12px">'+cls+'</div>'
+      +'<div id="in-grupos" style="display:none"><div style="'+sec+'">Grupo (10ª, 11ª e 12ª classes)</div>'
+      +'<div style="font-size:12px;color:var(--t2);margin-bottom:8px">Tronco comum: '+window.__TRONCO_COMUM.join(', ')+'.</div>'
+      +'<input type="hidden" id="in-grupo" value=""><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">'+grs+'</div></div>'
+      +'<div style="'+grid+'">'+campo(renov?'Renovação':'Matrícula', '<div id="in-mat" class="ffi" style="font-weight:800">—</div>')+campo('Propina mensal', '<div id="in-prop" class="ffi" style="font-weight:800">—</div>')+'</div>'
       +'<div id="in-camp"></div>'
+      +'<div style="'+sec+'">Forma de pagamento das propinas</div>'
+      +'<input type="hidden" id="in-modal" value="">'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">'+mods+'</div>'
+      +'<div id="in-plano-prev"></div>'
+      +'</div>'
+
+      /* 5 — Confirmação */
+      +'<div class="wz-p" data-s="5" style="display:none">'
+      +(cfg.topo5||'')
+      +'<div id="in-resumo"></div>'
       +'<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px"><input type="checkbox" id="in-pagar" checked data-p="in-pag" data-v="grid" data-n="none" onchange="document.getElementById(this.dataset.p).style.display=this.checked?this.dataset.v:this.dataset.n"> Registar agora o pagamento <span id="in-total" style="font-weight:800"></span></label>'
       +'<div id="in-pag" style="'+grid+'">'
       +campo('Canal', '<select id="in-canal" class="ffi"><option value="numerario">Numerário (Caixa)</option><option value="pos">POS / Multibanco</option><option value="transferencia">Transferência Bancária</option><option value="deposito">Depósito Bancário</option></select>')
       +campo('Referência', '<input id="in-ref" class="ffi" placeholder="Nº do talão / transferência">')
       +campo('Data', '<input id="in-data" type="date" class="ffi" value="'+hoje+'">')
       +'</div>'
-      +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-g btn-sm" data-m="m-inscrever" onclick="document.getElementById(this.dataset.m).remove()">Cancelar</button>'
-      +'<button id="in-go" class="btn btn-p btn-sm" onclick="window.__renovNovoConfirmar()"><i class="ti ti-check"></i> Confirmar matrícula</button></div>'
+      +'<div class="ib-box ib-blue" style="font-size:12px;margin-bottom:10px"><i class="ti ti-info-circle"></i> Ao confirmar, o Scholaris gera o <strong>Termo de Responsabilidade</strong> e o <strong>Plano de Pagamento</strong> deste aluno, para imprimir e o encarregado assinar.</div>'
+      +'</div>'
+
+      +'<div style="display:flex;gap:8px;justify-content:space-between;margin-top:6px">'
+      +'<button id="wz-ant" class="btn btn-g btn-sm" onclick="window.__wzIr(-1)"><i class="ti ti-arrow-left"></i> Anterior</button>'
+      +'<span><button id="wz-seg" class="btn btn-p btn-sm" onclick="window.__wzIr(1)">Seguinte <i class="ti ti-arrow-right"></i></button>'
+      +'<button id="in-go" class="btn btn-p btn-sm" style="display:none" onclick="window.'+(renov?'__renovConfirmar':'__renovNovoConfirmar')+'()"><i class="ti ti-check"></i> Confirmar '+(renov?'renovação':'matrícula')+'</button></span></div>'
       +'</div></div>';
     var w=document.createElement('div'); w.innerHTML=html; document.body.appendChild(w.firstChild);
+    window.__wzClasse(classeC, true);
+    window.__wzMostrar(1);
+  }
+
+  function wzV(id){ var el=document.getElementById(id); return el?String(el.value||'').trim():''; }
+  function wzMarcar(sel, attr, val){
+    Array.prototype.slice.call(document.querySelectorAll('#m-inscrever '+sel)).forEach(function(b){
+      var on=String(b.getAttribute(attr))===String(val);
+      b.style.borderColor=on?'var(--a)':'var(--b)'; b.style.background=on?'rgba(79,142,247,.12)':'var(--card2)';
+    });
+  }
+  window.__wzMostrar=function(n){
+    var ctx=window.__renovNovoCtx||{}; ctx.passo=n;
+    Array.prototype.slice.call(document.querySelectorAll('#m-inscrever .wz-p')).forEach(function(p){ p.style.display=(String(p.dataset.s)===String(n))?'block':'none'; });
+    Array.prototype.slice.call(document.querySelectorAll('#m-inscrever .wz-nav')).forEach(function(p){ var s=parseInt(p.dataset.s,10);
+      p.style.borderBottomColor=s<=n?'var(--a)':'var(--b)'; p.style.color=s===n?'var(--a)':(s<n?'var(--t2)':'var(--t3)'); });
+    var ant=document.getElementById('wz-ant'), seg=document.getElementById('wz-seg'), go=document.getElementById('in-go');
+    if(ant) ant.style.visibility=n>1?'visible':'hidden';
+    if(seg) seg.style.display=n<5?'':'none';
+    if(go) go.style.display=n===5?'':'none';
+    if(n===4) window.__renovNovoValores();
+    if(n===5){ window.__renovNovoValores(); window.__wzResumo(); }
+    var box=document.querySelector('#m-inscrever > div'); if(box) box.scrollTop=0;
+  };
+  function wzValidar(n){
+    if(n===1){
+      if(!wzV('in-nome')) return 'Nome do aluno obrigatório';
+      if(!wzV('in-nasc')) return 'Data de nascimento obrigatória';
+      if(!wzV('in-bi') && (window.__renovNovoCtx||{}).modo!=='renovar') return 'Nº do B.I. / Cédula obrigatório';
+    }
+    if(n===2){
+      if(!wzV('in-enome')) return 'Nome do encarregado obrigatório';
+      if(!wzV('in-etel')) return 'Telefone do encarregado obrigatório';
+    }
+    if(n===4){
+      var k=parseInt(wzV('in-classe'),10);
+      if(k>=10 && !wzV('in-grupo')) return 'Escolha o grupo (A, B ou C)';
+      if(!wzV('in-modal')) return 'Escolha a forma de pagamento das propinas';
+    }
+    return '';
+  }
+  window.__wzIr=function(d){
+    var ctx=window.__renovNovoCtx||{}, n=ctx.passo||1;
+    if(d>0){ var e=wzValidar(n); if(e){ t(e); return; } }
+    window.__wzMostrar(Math.max(1,Math.min(5,n+d)));
+  };
+  window.__wzCopiarEnc=function(px){
+    var nome=wzV('in-'+px+'nome'); if(!nome){ t('Preencha primeiro os dados '+(px==='m'?'da mãe':'do pai')); return; }
+    [['nome','enome'],['tel','etel'],['end','eend'],['num','enum'],['prof','eprof'],['trab','etrab']].forEach(function(x){
+      var de=document.getElementById('in-'+px+x[0]), para=document.getElementById('in-'+x[1]); if(de&&para) para.value=de.value; });
+    var rel=document.getElementById('in-erel'); if(rel) rel.value=(px==='m'?'Mãe':'Pai');
+  };
+  /* encarregado já conhecido (pelo B.I.) → reaproveita a ficha e mostra os educandos (desconto de irmão) */
+  window.__wzProcurarEnc=async function(){
+    var bi=wzV('in-ebi').toUpperCase().replace(/[^A-Z0-9]/g,''), box=document.getElementById('in-irmaos'), ctx=window.__renovNovoCtx||{};
+    ctx.enc=null; ctx.irmaos=[]; if(box) box.innerHTML='';
+    var porBi=bi.length>=6;
+    if(!porBi && !ctx.encIdConhecido) return;
+    try{
+      var enc=null;
+      if(porBi){ var re=await sb().from('encarregados').select('id,nome,tel').eq('escola_id',escId()).ilike('bi',bi).limit(1); enc=(re.data&&re.data[0])||null; }
+      if(!enc && ctx.encIdConhecido){ var r2=await sb().from('encarregados').select('id,nome,tel').eq('id',ctx.encIdConhecido).limit(1); enc=(r2.data&&r2.data[0])||null; }
+      var conds=[]; if(enc) conds.push('encarregado_id.eq.'+enc.id); if(porBi) conds.push('encarregado_bi.ilike.'+bi);
+      var irm=[];
+      if(conds.length){
+        var ra=await sb().from('alunos').select('id,nome_completo,numero_aluno,data_nascimento,encarregado_id,encarregado_bi').eq('escola_id',escId()).eq('ativo',true).or(conds.join(','));
+        irm=(ra.data||[]).filter(function(x){ return x.id!==ctx.alunoDbId; });
+      }
+      ctx.enc=enc; ctx.irmaos=irm;
+      if(!enc && !irm.length) return;
+      if(enc){ var en=document.getElementById('in-enome'), et=document.getElementById('in-etel');
+        if(en && !en.value) en.value=enc.nome||''; if(et && !et.value) et.value=enc.tel||''; }
+      if(box) box.innerHTML='<div class="ib-box ib-blue" style="font-size:12px"><i class="ti ti-users"></i> Este encarregado já está registado'
+        +(irm.length?(' e tem '+irm.length+' outro(s) educando(s) na escola: '+irm.map(function(a){ return '<strong>'+esc(a.nome_completo)+'</strong> ('+esc(a.numero_aluno||'')+')'; }).join(', ')
+          +'. Desconto de irmão: <strong>5 %</strong> na propina dos mais novos; o mais velho paga a propina inteira.'):'.')+'</div>';
+      try{ window.__wzPlanoPrev(); }catch(e){}
+    }catch(e){ console.warn('[ficha] procurar encarregado', e&&e.message); }
+  };
+  /* ficha completa a partir dos campos do assistente (novo aluno e renovação) */
+  function wzFicha(){
+    function pes(px){ return { nome:wzV('in-'+px+'nome'), tel:wzV('in-'+px+'tel'), endereco:wzV('in-'+px+'end'), numero:wzV('in-'+px+'num'), profissao:wzV('in-'+px+'prof'), trabalho:wzV('in-'+px+'trab') }; }
+    return { versao:1, apelido:wzV('in-apelido'), bi_emissao:wzV('in-biemis')||null, nacionalidade:wzV('in-nac'), local_nascimento:wzV('in-local'), natural_de:wzV('in-natural'),
+      endereco:wzV('in-end'), numero:wzV('in-casa'), bairro:wzV('in-bairro'), telefone:wzV('in-tel'), pai:pes('p'), mae:pes('m'),
+      encarregado:{ nome:wzV('in-enome'), parentesco:wzV('in-erel'), bi:wzV('in-ebi'), tel:wzV('in-etel'), email:wzV('in-eemail'), endereco:wzV('in-eend'), numero:wzV('in-enum'), profissao:wzV('in-eprof'), trabalho:wzV('in-etrab') },
+      saude:wzV('in-saude') };
+  }
+  /* renovação: preencher o assistente com o que já se sabe do aluno */
+  function wzPreencher(row, enc){
+    var f=row.ficha||{}, fe=f.encarregado||{}; enc=enc||{};
+    function put(id,v){ var el=document.getElementById(id); if(!el || v==null || String(v)==='') return;
+      /* select (ex.: parentesco «Pai/Mãe» gravado antes do assistente): se o valor não está na lista, acrescenta-o — senão ficava vazio e gravava-se outro */
+      if(el.tagName==='SELECT' && !Array.prototype.some.call(el.options,function(o){ return o.value===String(v); })){ var op=document.createElement('option'); op.textContent=String(v); el.appendChild(op); }
+      el.value=v; }
+    var g=String(row.genero||'').charAt(0).toUpperCase();
+    put('in-nome',row.nome_completo); put('in-apelido',f.apelido); put('in-genero',(g==='F'||g==='M')?g:''); put('in-nasc',row.data_nascimento);
+    put('in-bi',row.bi_numero); put('in-biemis',f.bi_emissao); put('in-nac',f.nacionalidade); put('in-local',f.local_nascimento); put('in-natural',f.natural_de||row.naturalidade);
+    put('in-end',f.endereco); put('in-casa',f.numero); put('in-bairro',f.bairro); put('in-tel',f.telefone);
+    ['p','m'].forEach(function(px){ var o=f[px==='p'?'pai':'mae']||{};
+      put('in-'+px+'nome',o.nome); put('in-'+px+'tel',o.tel); put('in-'+px+'end',o.endereco); put('in-'+px+'num',o.numero); put('in-'+px+'prof',o.profissao); put('in-'+px+'trab',o.trabalho); });
+    put('in-enome',row.encarregado_nome||fe.nome||enc.nome); put('in-erel',fe.parentesco||enc.rel); put('in-ebi',row.encarregado_bi||fe.bi||enc.bi);
+    put('in-etel',row.encarregado_tel||fe.tel||enc.tel); put('in-eemail',row.encarregado_email||fe.email||enc.email);
+    put('in-eend',fe.endereco||enc.morada); put('in-enum',fe.numero); put('in-eprof',fe.profissao||enc.prof); put('in-etrab',fe.trabalho);
+    put('in-saude',f.saude);
+  }
+  /* o aluno novo tem desconto de irmão se houver um irmão mais velho (ou da mesma idade) já na escola */
+  function wzTemDescontoIrmao(){
+    var ctx=window.__renovNovoCtx||{}, irm=ctx.irmaos||[], nasc=wzV('in-nasc');
+    if(!irm.length) return false;
+    return irm.some(function(a){ return !a.data_nascimento || !nasc || a.data_nascimento<=nasc; });
+  }
+  window.__wzClasse=function(k, silencioso){
+    k=parseInt(k,10); var sel=document.getElementById('in-classe'); if(sel) sel.value=String(k);
+    wzMarcar('.wz-cl','data-k',k);
+    var g=document.getElementById('in-grupos'); if(g) g.style.display=k>=10?'block':'none';
+    if(k<10){ var gi=document.getElementById('in-grupo'); if(gi) gi.value=''; wzMarcar('.wz-gr','data-g',''); }
     window.__renovNovoValores();
+  };
+  window.__wzGrupo=function(g){ var gi=document.getElementById('in-grupo'); if(gi) gi.value=g; wzMarcar('.wz-gr','data-g',g); };
+  window.__wzModalidade=function(m){ var mi=document.getElementById('in-modal'); if(mi) mi.value=m; wzMarcar('.wz-md','data-m',m); window.__renovNovoValores(); };
+  function wzPropina(){ var k=parseInt(wzV('in-classe'),10); if(isNaN(k)) k=classes()[0]; var base=precoProx(k,'propina'), irm=wzTemDescontoIrmao();
+    return { base:base, irmao:irm, mensal:irm?Math.round(base*0.95):base }; }
+  window.__wzPlanoPrev=function(){
+    var box=document.getElementById('in-plano-prev'); if(!box) return;
+    var P=wzPropina(), pe=document.getElementById('in-prop');
+    if(pe) pe.innerHTML=P.irmao?('<s style="color:var(--t3);font-weight:400">'+mz(P.base)+'</s> '+mz(P.mensal)+' MZM <span style="font-size:11px;color:var(--g)">(−5 % irmão)</span>'):(mz(P.base)+' MZM');
+    var m=wzV('in-modal'); if(!m){ box.innerHTML=''; return; }
+    var pl=window.__planoPrestacoes(P.mensal, m);
+    box.innerHTML='<div class="tw"><table style="font-size:12px"><thead><tr><th>Prestação</th><th>Meses</th><th>Pagar até</th><th style="text-align:right">Valor</th><th style="text-align:right">Desconto</th><th style="text-align:right">A pagar</th></tr></thead><tbody>'
+      +pl.linhas.map(function(l){ return '<tr><td>'+esc(l.rotulo)+'</td><td>'+esc(l.mesesTxt)+'</td><td>10 de '+esc(l.vence)+'</td><td style="text-align:right">'+mz(l.bruto)+'</td><td style="text-align:right">'+(l.desconto?('−'+mz(l.desconto)):'—')+'</td><td style="text-align:right;font-weight:700">'+mz(l.valor)+'</td></tr>'; }).join('')
+      +'<tr><td colspan="5" style="text-align:right;font-weight:800">Total do ano</td><td style="text-align:right;font-weight:800">'+mz(pl.total)+' MZM</td></tr></tbody></table></div>';
+  };
+  window.__wzResumo=function(){
+    var box=document.getElementById('in-resumo'); if(!box) return;
+    function L(r,v){ return v?('<div style="display:flex;gap:8px;font-size:12px;padding:3px 0"><span style="color:var(--t2);min-width:150px">'+r+'</span><strong>'+esc(v)+'</strong></div>'):''; }
+    function bloco(tit, passo, corpo){ return '<div style="border:1px solid var(--b);border-radius:12px;padding:10px 12px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><strong style="font-size:13px">'+tit+'</strong><button class="btn btn-g btn-sm" data-s="'+passo+'" onclick="window.__wzMostrar(parseInt(this.dataset.s,10))"><i class="ti ti-pencil"></i> Editar</button></div>'+(corpo||'<div style="font-size:12px;color:var(--t3)">—</div>')+'</div>'; }
+    function dt(iso){ return iso?dataPT(iso):''; }
+    function pes(px){ return L('Nome',wzV('in-'+px+'nome'))+L('Telefone',wzV('in-'+px+'tel'))+L('Endereço',[wzV('in-'+px+'end'),wzV('in-'+px+'num')].filter(Boolean).join(', nº '))+L('Profissão',wzV('in-'+px+'prof'))+L('Local de trabalho',wzV('in-'+px+'trab')); }
+    var k=parseInt(wzV('in-classe'),10), g=wzV('in-grupo'), m=wzV('in-modal'), P=wzPropina();
+    var pl=m?window.__planoPrestacoes(P.mensal,m):null;
+    box.innerHTML=bloco('Dados do aluno',1, L('Nome completo',wzV('in-nome'))+L('Apelido',wzV('in-apelido'))+L('Sexo',wzV('in-genero')==='F'?'Feminino':'Masculino')+L('Data de nascimento',dt(wzV('in-nasc')))
+        +L('B.I. / Cédula',wzV('in-bi'))+L('Data de emissão',dt(wzV('in-biemis')))+L('Nacionalidade',wzV('in-nac'))+L('Local',wzV('in-local'))+L('Natural de',wzV('in-natural'))
+        +L('Endereço',wzV('in-end'))+L('Nº',wzV('in-casa'))+L('Bairro',wzV('in-bairro'))+L('Telefone',wzV('in-tel')))
+      +bloco('Filiação',2, '<div style="font-size:11px;font-weight:800;color:var(--t3);margin-top:2px">PAI</div>'+pes('p')+'<div style="font-size:11px;font-weight:800;color:var(--t3);margin-top:6px">MÃE</div>'+pes('m')
+        +'<div style="font-size:11px;font-weight:800;color:var(--t3);margin-top:6px">ENCARREGADO DE EDUCAÇÃO</div>'+L('Nome',wzV('in-enome'))+L('Parentesco',wzV('in-erel'))+L('B.I.',wzV('in-ebi'))+L('Telefone',wzV('in-etel'))+L('Email',wzV('in-eemail'))
+        +L('Endereço',[wzV('in-eend'),wzV('in-enum')].filter(Boolean).join(', nº '))+L('Profissão',wzV('in-eprof'))+L('Local de trabalho',wzV('in-etrab')))
+      +bloco('Informação médica',3, L('Condição de saúde',wzV('in-saude')||'Nada a registar'))
+      +bloco('Classe e pagamento',4, L('Classe',nomeClasse(k))+(k>=10?L('Grupo',g?('Grupo '+g):''):'')
+        +L('Propina mensal',mz(P.mensal)+' MZM'+(P.irmao?' (−5 % irmão)':''))+L('Forma de pagamento',m?window.__MODALIDADES[m].nome:'')+(pl?L('Total das propinas do ano',mz(pl.total)+' MZM'):''));
   };
   window.__renovNovoValores=function(){
     var sel=document.getElementById('in-classe'); if(!sel) return;
-    var m=precoProx(parseInt(sel.value,10),'matricula'), c=isentaMatricula();
+    var ctxv=window.__renovNovoCtx||{}, renov=ctxv.modo==='renovar';
+    var m=precoProx(parseInt(sel.value,10), renov?'inscricao':'matricula');
+    var c=renov?(ctxv.isentoAluno?{ nome:'', aluno:true }:isentaRenovacao()):isentaMatricula();
     var el=document.getElementById('in-mat'), tot=document.getElementById('in-total'), cx=document.getElementById('in-camp');
     var ck=document.getElementById('in-pagar'), lb=ck?ck.closest('label'):null, pg=document.getElementById('in-pag');
     if(c){
       el.innerHTML='<s style="color:var(--t3);font-weight:400">'+mz(m)+'</s> <span style="color:var(--g)">Isenta</span>';
-      if(cx) cx.innerHTML='<div style="'+CAIXA_VERDE+';color:var(--g);font-size:13px"><i class="ti ti-gift"></i> Campanha «'+esc(c.nome)+'»: matrícula isenta — não há nada a pagar nesta matrícula.</div>';
+      if(cx) cx.innerHTML='<div style="'+CAIXA_VERDE+';color:var(--g);font-size:13px"><i class="ti ti-gift"></i> '+(c.aluno?'Aluno isento de renovação — não há nada a pagar.':('Campanha «'+esc(c.nome)+'»: '+(renov?'renovação isenta — não há nada a pagar.':'matrícula isenta — não há nada a pagar nesta matrícula.')))+'</div>';
       if(ck) ck.checked=false;
       if(lb) lb.style.display='none';
       if(pg) pg.style.display='none';
@@ -47628,8 +47877,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       if(cx) cx.innerHTML='';
       if(lb) lb.style.display='flex';
       if(pg && ck && ck.checked) pg.style.display='grid';
-      if(tot) tot.textContent='(matrícula = '+mz(m)+' MZM)';
+      if(tot) tot.textContent='('+(renov?'renovação':'matrícula')+' = '+mz(m)+' MZM)';
     }
+    try{ window.__wzPlanoPrev(); }catch(e){}
   };
   window.__renovNovoConfirmar=async function(){
     if(fechado()){ t('Renovações e matrículas fechadas'); return; }
@@ -47643,6 +47893,10 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     if(!etel){ t('Telefone do encarregado obrigatório'); return; }
     var prox=proximoAno(), idProx=window.__anoIdDe(prox); if(!idProx){ t('O ano '+prox+' não existe'); return; }
     var classe=parseInt(v('in-classe'),10), mat=precoProx(classe,'matricula');
+    var grupo=classe>=10?(v('in-grupo')||null):null, modalidade=v('in-modal')||'mensal';
+    if(classe>=10 && !grupo){ t('Escolha o grupo (A, B ou C)'); return; }
+    var ebi=v('in-ebi');
+    var ficha=wzFicha();
     var campVista=!!isentaMatricula();
     await refrescarCampanhas();
     var campM=isentaMatricula();
@@ -47659,15 +47913,16 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       if(ult.error) return falha('Não foi possível obter o número do aluno: '+ult.error.message);
       var nUlt=(ult.data&&ult.data[0])?(parseInt(String(ult.data[0].numero_aluno).replace(/[^0-9]/g,''),10)||0):0;
       var num='ALU'+String(nUlt+1).padStart(6,'0');
-      var encId=null;
-      try{
+      var encId=((window.__renovNovoCtx||{}).enc||{}).id||null;
+      if(!encId) try{
         var ue=await sb().from('encarregados').select('num').eq('escola_id',escId()).like('num','ENC%').order('num',{ascending:false}).limit(1);
         var eUlt=(ue.data&&ue.data[0])?(parseInt(String(ue.data[0].num).replace(/[^0-9]/g,''),10)||0):0;
-        var ei=await sb().from('encarregados').insert({ escola_id:escId(), num:'ENC'+String(eUlt+1).padStart(6,'0'), nome:enome, tel:etel||null, rel:erel||'Familiar' }).select().single();
+        var ei=await sb().from('encarregados').insert({ escola_id:escId(), num:'ENC'+String(eUlt+1).padStart(6,'0'), nome:enome, tel:etel||null, email:eemail||null, rel:erel||'Familiar', bi:ebi||null, prof:v('in-eprof')||null, morada:[v('in-eend'),v('in-enum')].filter(Boolean).join(', nº ')||null }).select().single();
         if(!ei.error&&ei.data) encId=ei.data.id;
       }catch(e){}
       var row={ escola_id:escId(), numero_aluno:num, nome_completo:nome, data_nascimento:nasc, genero:genero, bi_numero:bi,
-        encarregado_nome:enome, encarregado_tel:etel||null, encarregado_email:eemail||null, ativo:true };
+        encarregado_nome:enome, encarregado_tel:etel||null, encarregado_email:eemail||null, encarregado_bi:ebi||null,
+        naturalidade:v('in-natural')||null, ficha:ficha, ativo:true };
       if(encId) row.encarregado_id=encId;
       var ra=await sb().from('alunos').insert(row).select().single();
       if(ra.error) return falha('Não foi guardado: '+ra.error.message);
@@ -47676,7 +47931,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var rm=await sb().from('matriculas').insert({ escola_id:escId(), aluno_id:ra.data.id, ano_lectivo_id:idProx, classe:classe, turma_id:null,
         estado:aprovaJa?'activa':'pendente', data_matricula:hojeD, registado_por:quem(),
         aprovado_por:aprovaJa?quem():null, aprovado_em:aprovaJa?agoraISO:null,
-        isenta_matricula:!!campM, campanha_id:campM?campM.id:null });
+        isenta_matricula:!!campM, campanha_id:campM?campM.id:null, grupo:grupo, modalidade_pagamento:modalidade });
       if(rm.error){
         /* sem matrícula o aluno apareceria no ano em curso: retirar */
         var del=await sb().from('alunos').delete().eq('id',ra.data.id);
@@ -47684,6 +47939,8 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
         return falha('Não foi guardado: '+rm.error.message);
       }
       var msg=nome+(aprovaJa?' matriculado para ':' registado para ')+prox+' · Nº '+num+(aprovaJa?'':' — aguarda aprovação do gestor ou do director');
+      try{ var rr=await sb().rpc('recalcular_desconto_irmaos',{ p_aluno:ra.data.id, p_ano_lectivo:idProx });
+        if(rr.error) msg+=' — atenção: desconto de irmão não calculado ('+rr.error.message+')'; }catch(e){}
       if(campM) msg+=' · matrícula isenta (campanha «'+campM.nome+'»)';
       if(pagar){
         var estado=(canal==='transferencia'||canal==='deposito')?'por_confirmar':'confirmado', suf=Date.now().toString(36).toUpperCase(), agora=new Date().toISOString(), rows=[];
@@ -47705,7 +47962,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
           }
         }
       }
-      /* contas do aluno e do encarregado: só quando a inscrição é aprovada */
+      /* contas do aluno e do encarregado: só quando a matrícula é aprovada */
       var contas=[];
       if(aprovaJa){ contas=await criarContasDoAluno(ra.data.id, encId); }
       var candId=(window.__renovNovoCtx||{}).cand;
@@ -47717,6 +47974,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var mm=document.getElementById('m-inscrever'); if(mm) mm.remove();
       t(msg);
       if(contas.length) mostrarContas(contas, nome);
+      try{ await window.__termoPlano(ra.data.id); }catch(e){}
       window.__renovTab='novos';
       window.rRenovacoes();
     }catch(e){ falha('Erro ao matricular: '+(e&&e.message||e)); }
@@ -50230,6 +50488,179 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   }
   embrulharGo(); setInterval(embrulharGo, 2000);
 })();
+</script>
+<script>
+/* ═══ v6.263 — FICHA DE MATRÍCULA (portado do Atlântico v6.282), TERMO DE RESPONSABILIDADE E PLANO DE PAGAMENTO ═══
+   · Grupos do 2º ciclo e formas de pagamento (Termo de Responsabilidade e Disciplina 2027, ponto 10):
+       anual 1 prestação −5 % · semestral 2 (Jan–Jun, Jul–Nov) −4 % · trimestral 3 (4+4+3 meses) −2 % · mensal 11, sem desconto.
+   · O desconto da forma de pagamento aplica-se SOZINHO no registo de propinas: quando os meses
+     seleccionados cobrem uma prestação inteira da forma de pagamento do aluno (matriculas.modalidade_pagamento).
+   · Desconto de irmão (5 %, mais novos) = bolsa com motivo «Desconto de irmão», gerida pela função
+     recalcular_desconto_irmaos (migração 20261202_ficha_inscricao.sql).
+   · window.__termoPlano(alunoDbId) gera o Termo + Plano de Pagamento do aluno (reimprimível). ═══ */
+(function(){
+  if(window.__fichaInsc282) return; window.__fichaInsc282=true;
+  var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  function nomeCl(c){ c=parseInt(c,10); return (c===0)?'Pré-escolar':(c+'ª classe'); }
+  var MES3=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  window.__TRONCO_COMUM=['Português','Inglês','Introdução à Filosofia','Matemática'];
+  window.__GRUPOS_CURSO={ A:['Francês','Geografia','História','Biologia (opcional)'], B:['Biologia','Química','Física','Geografia (opcional)'], C:['Física','Educação Visual','DGD','Química (opcional)'] };
+  window.__MODALIDADES={
+    anual:{ nome:'Anual', desc:'1 prestação · 5 % de desconto', pct:5, blocos:[[0,1,2,3,4,5,6,7,8,9,10]] },
+    semestral:{ nome:'Semestral', desc:'2 prestações · 4 % de desconto', pct:4, blocos:[[0,1,2,3,4,5],[6,7,8,9,10]] },
+    trimestral:{ nome:'Trimestral', desc:'3 prestações · 2 % de desconto', pct:2, blocos:[[0,1,2,3],[4,5,6,7],[8,9,10]] },
+    mensal:{ nome:'Mensal', desc:'11 prestações (Jan–Nov) · sem desconto', pct:0, blocos:[[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10]] }
+  };
+  function mesesTxt(b){ return b.length===1?MESES[b[0]]:(MES3[b[0]]+'–'+MES3[b[b.length-1]]+' ('+b.length+' meses)'); }
+  /* propinaMensal = valor do mês já com bolsa/desconto de irmão; devolve as prestações do ano */
+  window.__planoPrestacoes=function(propinaMensal, modalidade){
+    var M=window.__MODALIDADES[modalidade]||window.__MODALIDADES.mensal, v=Math.round(Number(propinaMensal)||0), total=0;
+    var linhas=M.blocos.map(function(b,i){
+      var bruto=v*b.length, desc=Math.round(bruto*M.pct/100), valor=bruto-desc; total+=valor;
+      return { rotulo:(M.blocos.length===1?'Prestação única':((i+1)+'ª prestação')), meses:b, mesesTxt:mesesTxt(b), vence:MESES[b[0]], bruto:bruto, desconto:desc, valor:valor };
+    });
+    return { modalidade:modalidade, pct:M.pct, linhas:linhas, total:total, bruto:v*11 };
+  };
+  /* desconto da forma de pagamento sobre os meses seleccionados (só prestações completas) */
+  window.__descontoModalidade=function(aluno, mesesSel){
+    var mod=(aluno&&aluno.modalidade)||'mensal', M=window.__MODALIDADES[mod];
+    if(!M||!M.pct) return { valor:0, pct:0, modalidade:mod, blocos:0 };
+    var sel={}; (mesesSel||[]).forEach(function(i){ sel[i]=true; });
+    var valor=0, nb=0;
+    M.blocos.forEach(function(b){
+      if(!b.every(function(i){ return sel[i]; })) return;
+      var bruto=b.reduce(function(s,i){ var p=(aluno.propinas||[])[i]; return s+((p&&p.v!=null)?Number(p.v):0); },0);
+      valor+=Math.round(bruto*M.pct/100); nb++;
+    });
+    return { valor:valor, pct:M.pct, modalidade:mod, blocos:nb };
+  };
+
+  /* ── Registo de propinas: aplicar o desconto automaticamente ── */
+  function selecionados(){ try{ return Array.from(_pagMesesSel); }catch(e){ return []; } }
+  function alunoPag(){ try{ return ALUNOS.find(function(x){ return x.id===_pagAlunoId; })||null; }catch(e){ return null; } }
+  function instalarPag(){
+    if(typeof window.updatePagValor!=='function' || window.updatePagValor.__desc282) return;
+    var antes=window.updatePagValor;
+    var novo=function(){
+      var r=antes.apply(this, arguments);
+      try{
+        var a=alunoPag(), el=document.getElementById('pag-valor'), sel=document.getElementById('pag-meses-sel');
+        var d=a?window.__descontoModalidade(a, selecionados()):{valor:0};
+        window.__pagDescAtual=d.valor>0?d:null;
+        var box=document.getElementById('pag-desc-mod');
+        if(!box && sel){ box=document.createElement('div'); box.id='pag-desc-mod'; box.style.cssText='margin-top:10px;font-size:12px'; sel.insertAdjacentElement('afterend', box); }
+        if(d.valor>0 && el){ el.value=Math.max(0,(parseFloat(el.value)||0)-d.valor); }
+        if(box){
+          var M=a?window.__MODALIDADES[a.modalidade||'mensal']:null;
+          box.innerHTML=!a?'':(d.valor>0
+            ?'<div class="ib-box ib-gr" style="margin:0"><i class="ti ti-discount-2"></i> Pagamento '+M.nome.toLowerCase()+': desconto de <strong>'+d.pct+' %</strong> = <strong>−'+Math.round(d.valor).toLocaleString('pt-PT')+' MZM</strong> já aplicado ao valor.</div>'
+            :((M&&M.pct)?'<div style="color:var(--t2)"><i class="ti ti-info-circle"></i> Forma de pagamento: <strong>'+M.nome+'</strong> — o desconto de '+M.pct+' % aplica-se quando se seleccionam os meses de uma prestação inteira ('+M.blocos.map(mesesTxt).join(' · ')+').</div>':''));
+        }
+      }catch(e){ console.warn('[desconto modalidade]', e&&e.message); }
+      return r;
+    };
+    novo.__desc282=true; window.updatePagValor=novo;
+  }
+  function instalarConfirm(){
+    if(typeof window.confirmarRegistoPagamento!=='function' || window.confirmarRegistoPagamento.__desc282) return;
+    var antes=window.confirmarRegistoPagamento;
+    var novo=function(){
+      try{
+        var d=window.__pagDescAtual, obs=document.getElementById('pag-obs');
+        if(d && d.valor>0 && obs && obs.value.indexOf('Desconto pagamento')<0){
+          var nota='Desconto pagamento '+window.__MODALIDADES[d.modalidade].nome.toLowerCase()+' ('+d.pct+' %): −'+Math.round(d.valor)+' MZM';
+          obs.value=obs.value?(obs.value+' · '+nota):nota;
+        }
+      }catch(e){}
+      return antes.apply(this, arguments);
+    };
+    novo.__desc282=true; window.confirmarRegistoPagamento=novo;
+  }
+  instalarPag(); instalarConfirm();
+  setInterval(function(){ instalarPag(); instalarConfirm(); }, 3000);
+
+  /* ── Termo de Responsabilidade + Plano de Pagamento do aluno ── */
+  function e(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mz(n){ return (Math.round(Number(n)||0)).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function dPT(iso){ if(!iso) return ''; var p=String(iso).slice(0,10).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):iso; }
+  window.__termoPlano=async function(alunoDbId){
+    var sb=window._supabase; if(!sb){ toast('Sem ligação à base de dados'); return; }
+    try{
+      var ra=await sb.from('alunos').select('id,numero_aluno,nome_completo,data_nascimento,bi_numero,encarregado_id,encarregado_nome,encarregado_tel,encarregado_bi,bolsa_pct,bolsa_motivo,ficha,matriculas(ano_lectivo_id,classe,grupo,modalidade_pagamento,estado,isenta_matricula,isenta_renovacao,created_at)').eq('id',alunoDbId).single();
+      if(ra.error) throw ra.error;
+      var a=ra.data, f=a.ficha||{}, enc=f.encarregado||{};
+      var anos=(window.__ANOS||[]);
+      var mats=(a.matriculas||[]).filter(function(m){ return m.estado!=='rejeitada' && m.estado!=='anulada'; }).map(function(m){
+        var an=anos.find(function(x){ return x.id===m.ano_lectivo_id; }); return Object.assign({}, m, { ano:an?parseInt(an.ano,10):0 }); })
+        .sort(function(x,y){ return y.ano-x.ano; });
+      var m=mats[0]; if(!m){ toast('O aluno não tem matrícula'); return; }
+      var ano=m.ano||((window.__anoActivo&&window.__anoActivo())+1), classe=parseInt(m.classe,10)||0;
+      var P=((CONFIG.precarios||{})[String(ano)]||{})[classe]||((CONFIG.precarios||{})[String(ano)]||{})[String(classe)]||{};
+      var novo=mats.length===1, bolsa=Number(a.bolsa_pct)||0;
+      var propBase=Number(P.propina)||0, propMes=Math.round(propBase*(1-bolsa/100));
+      var mod=m.modalidade_pagamento||'mensal', pl=window.__planoPrestacoes(propMes, mod), MOD=window.__MODALIDADES;
+      var taxaRot=novo?'Matrícula':'Renovação', taxa=novo?(Number(P.matricula)||0):(Number(P.inscricao)||0);
+      var isenta=novo?m.isenta_matricula:m.isenta_renovacao;
+      var escola=(typeof ESCOLA_SETTINGS!=='undefined'&&ESCOLA_SETTINGS&&ESCOLA_SETTINGS.nome)||CONFIG.nomeEscola||'Colégio iQRA';
+      var encNome=a.encarregado_nome||enc.nome||'', encTel=a.encarregado_tel||enc.tel||'', encBi=a.encarregado_bi||enc.bi||'';
+      var cab='';
+      var idt='<table class="idt"><tr><td>Aluno(a)</td><td><strong>'+e(a.nome_completo)+'</strong></td><td>Nº de estudante</td><td><strong>'+e(a.numero_aluno||'')+'</strong></td></tr>'
+        +'<tr><td>Classe</td><td>'+nomeCl(classe)+(m.grupo?(' · Grupo '+e(m.grupo)):'')+'</td><td>Ano lectivo</td><td>'+ano+'</td></tr>'
+        +'<tr><td>Encarregado</td><td>'+e(encNome)+'</td><td>Telefone</td><td>'+e(encTel)+'</td></tr></table>';
+      var rowsPl=pl.linhas.map(function(l){ return '<tr><td>'+e(l.rotulo)+'</td><td>'+e(l.mesesTxt)+'</td><td>1 a 10 de '+e(l.vence)+'</td><td class="n">'+mz(l.bruto)+'</td><td class="n">'+(l.desconto?('−'+mz(l.desconto)):'—')+'</td><td class="n"><strong>'+mz(l.valor)+'</strong></td></tr>'; }).join('');
+      var X=function(k){ return mod===k?'<strong>X</strong>':''; };
+      var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Termo e Plano de Pagamento — '+e(a.nome_completo)+'</title><style>'
+        +'body{font-family:"Times New Roman",Georgia,serif;color:#111;margin:0;background:#fff;font-size:13px;line-height:1.45}'
+        +'.pg{padding:2mm 0 6mm;page-break-after:always}.pg:last-child{page-break-after:auto}'
+        +'.cab{display:flex;align-items:center;gap:14px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}.cab img{height:52px}.sei{font-size:12px}.esc{font-size:17px;font-weight:bold;letter-spacing:.03em}'
+        +'h1{font-size:16px;text-align:center;margin:6px 0 14px;text-transform:uppercase}'
+        +'table{width:100%;border-collapse:collapse;margin:8px 0}td,th{border:1px solid #444;padding:5px 7px;font-size:12px;vertical-align:top}th{background:#eee;text-align:left}.n{text-align:right;white-space:nowrap}'
+        +'.idt td:nth-child(odd){background:#f3f3f3;width:16%}ol{padding-left:20px;margin:6px 0}li{margin:4px 0}ul{margin:4px 0 4px 18px;padding:0}'
+        +'.ass{margin-top:46px;display:flex;justify-content:space-around;gap:30px}.ass div{flex:1;text-align:center;border-top:1px solid #111;padding-top:4px;font-size:12px}'
+        +'.mod td:last-child{width:50px;text-align:center}.tot td{font-weight:bold;background:#f3f3f3}.nota{font-size:11px;color:#444}'
+        +'@page{size:A4;margin:12mm}'
+        +'</style></head><body>'
+
+        /* Página 1 — Plano de pagamento */
+        +'<div class="pg">'+cab+'<h1>Plano de Pagamento — '+ano+'</h1>'+idt
+        +'<table><tr><th>'+taxaRot+' '+ano+'</th><td class="n">'+(isenta?'Isenta (campanha)':(mz(taxa)+' MZN'))+'</td></tr>'
+        +'<tr><th>Propina mensal</th><td class="n">'+mz(propBase)+' MZN'+(bolsa?(' − '+bolsa+' % ('+e(a.bolsa_motivo||'bolsa')+') = <strong>'+mz(propMes)+' MZN</strong>'):'')+'</td></tr>'
+        +'<tr><th>Forma de pagamento escolhida</th><td class="n"><strong>'+MOD[mod].nome+'</strong> — '+e(MOD[mod].desc)+'</td></tr></table>'
+        +'<table><thead><tr><th>Prestação</th><th>Meses</th><th>Pagar de</th><th class="n">Valor (MZN)</th><th class="n">Desconto</th><th class="n">A pagar (MZN)</th></tr></thead><tbody>'+rowsPl
+        +'<tr class="tot"><td colspan="3">Total das propinas de '+ano+'</td><td class="n">'+mz(pl.bruto)+'</td><td class="n">'+(pl.bruto-pl.total?('−'+mz(pl.bruto-pl.total)):'—')+'</td><td class="n">'+mz(pl.total)+'</td></tr></tbody></table>'
+        +'<p class="nota">As prestações pagam-se do dia 1 ao dia 10 do primeiro mês de cada prestação. Depois disso: de 11 a 20 — multa de 25 %; de 21 a 30 — multa de 50 %; a partir do mês seguinte — multa de 100 % da prestação mensal. Dois meses de atraso implicam a suspensão das actividades escolares. O pagamento só é considerado feito quando o talão de depósito é entregue na secretaria.</p>'
+        +'<div class="ass"><div>O(A) Encarregado(a) de Educação</div><div>A Secretaria</div></div></div>'
+
+        /* Página 2 — Termo de Responsabilidade e de Disciplina */
+        +'<div class="pg">'+cab+'<h1>Termo de Responsabilidade e de Disciplina — '+ano+'</h1>'
+        +'<p>Por intermédio deste documento, que poderá ser consultado sempre que necessário, os Pais terão acesso às informações sobre o funcionamento e procedimentos referentes à vida escolar do seu educando. Esperamos que, com regras e informações claras, a família possa organizar-se para cumpri-las de forma tranquila e satisfatória.</p>'
+        +'<ol>'
+        +'<li>O tempo de leccionação nesta instituição obedece a dois (2) turnos: <strong>Manhã</strong> — entrada 6:45, saída 12:55; <strong>Tarde</strong> — entrada 12:55, saída 17:30. É imperioso que o aluno esteja na escola à hora de entrada; à saída, o Encarregado deverá levar o seu educando até 15 minutos depois da hora de saída; depois dessa hora a escola declina qualquer responsabilidade sobre o aluno.</li>'
+        +'<li>Após o início das aulas, o aluno deverá apresentar-se devidamente uniformizado, tendo 15 dias de tolerância, e com material escolar. A falta deste condiciona ou interdita a participação do aluno nas aulas.</li>'
+        +'<li>O Encarregado de Educação deve comparecer à escola sempre que for solicitado.</li>'
+        +'<li>Respeitar e cumprir as normas do regulamento administrativo e do comunicado anexo à ficha de inscrição.</li>'
+        +'<li>A conservação das casas de banho, salas de aula, corredores, pátios e móveis em geral é responsabilidade de todos. Será responsabilizado quem danificar.</li>'
+        +'<li>Todos os bens e materiais dos alunos serão estimados pelos intervenientes da educação; no entanto, a escola não se responsabiliza pela perda de objectos do aluno.</li>'
+        +'<li><strong>Saídas culturais:</strong> nas actividades extracurriculares a título de enriquecimento pedagógico serão cobrados o transporte, a entrada no local e a alimentação.</li>'
+        +'<li><strong>Atraso nos pagamentos das propinas:</strong> as propinas são pagas no início de cada período, conforme a escolha do encarregado de educação (do dia 1 a 10); o atraso leva a multas: de 1 a 10 — valor normal; de 11 a 20 — multa de 25 %; de 21 a 30 — multa de 50 %; ao entrar no mês seguinte — multa de 100 % da prestação mensal. Com dois (2) meses de atraso, o aluno fica sujeito à suspensão das actividades escolares.</li>'
+        +'<li>Valores da '+nomeCl(classe)+' em '+ano+':<table><tr><th>'+taxaRot+'</th><th>Propina mensal</th><th>Valor anual (11 meses)</th></tr><tr><td class="n">'+mz(taxa)+'</td><td class="n">'+mz(propBase)+'</td><td class="n">'+mz(propBase*11)+'</td></tr></table></li>'
+        +'<li>O encarregado escolhe a forma de pagamento que lhe for adequada:<table class="mod">'
+        +'<tr><td>Anual — 1 prestação, com 5 % de desconto</td><td>'+X('anual')+'</td></tr>'
+        +'<tr><td>Semestral — 2 prestações, com 4 % de desconto</td><td>'+X('semestral')+'</td></tr>'
+        +'<tr><td>Trimestral — 3 prestações, com 2 % de desconto</td><td>'+X('trimestral')+'</td></tr>'
+        +'<tr><td>Mensal — no máximo 11 prestações, de Janeiro a Novembro, sem desconto, salvo se tiver um irmão (5 % para os mais novos)</td><td>'+X('mensal')+'</td></tr></table></li>'
+        +'<li>Qualquer emolumento só é considerado pago quando o talão de depósito for entregue na secretaria da escola.</li>'
+        +'</ol>'
+        +'<p>Eu, <strong>'+e(encNome)+'</strong>'+(encBi?(', portador(a) do B.I. nº '+e(encBi)):'')+', responsável pelo(a) aluno(a) <strong>'+e(a.nome_completo)+'</strong> (nº '+e(a.numero_aluno||'')+'), declaro que estou ciente do termo de responsabilidade e disciplina, adoptado com o objectivo de promover a qualidade do trabalho educacional, e comprometo-me a cumpri-lo integralmente.</p>'
+        +'<p>Maputo, '+dPT(new Date().toISOString())+'</p>'
+        +'<div class="ass"><div>Assinatura do Responsável</div><div>A Direcção</div></div></div>'
+        +'</body></html>';
+      var w=window.open('','_blank'); if(!w){ toast('Permita popups para ver o documento.'); return; }
+      w.document.write(html); w.document.close();
+    }catch(err){ console.warn('[termo/plano]', err); toast('Não foi possível gerar o termo: '+((err&&err.message)||err)); }
+  };
+})();
+</script>
 </script>
 </body>
 </html>
