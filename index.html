@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.272</span>
+    <span class="logo-ver">v6.273</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -51431,6 +51431,25 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var novo=function(tipo){ if(tipo==='dividas'){ window.__relxAbrir('devedores'); return; } return orig.apply(this, arguments); };
     novo.__relx=true; window.exportarRelatorioFinanceiro=novo;
   })();
+})();
+</script>
+<script>
+/* ═══ v6.273 — BOLSEIROS A 100 % NÃO SÃO DEVEDORES ════════════════════════
+   As propinas dos bolseiros a 100 % ficam gravadas com valor 0 e estado «npago».
+   O estado calculado dava «dívida» e a página Dívidas trocava o 0 pelo preço da
+   turma, inventando dívida. Uma propina por pagar com valor 0 passa a «isento». */
+(function(){
+  function instalar(){
+    var antes=window.__estadoPropina;
+    if(typeof antes!=='function' || antes.__bolsa100) return;
+    var novo=function(p){
+      var e=antes.apply(this, arguments);
+      try{ if(p && p.st!=='pago' && p.v!=null && p.v!=='' && Number(p.v)===0 && (e==='divida'||e==='futuro'||e==='vencer')) return 'isento'; }catch(er){}
+      return e;
+    };
+    novo.__bolsa100=true; window.__estadoPropina=novo;
+  }
+  instalar(); setInterval(instalar, 3000);
 })();
 </script>
 </body>
