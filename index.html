@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.279</span>
+    <span class="logo-ver">v6.280</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45281,6 +45281,10 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   }
   async function obterFacturaUma(a, mes1, comMulta, base, multa){
     var f=ftExistente(a,mes1,comMulta); if(f) return f;
+    /* v6.280: nunca emitir factura de um mês isento (bolsa de 100 % ou isenção) */
+    var prI=(a&&a.propinas||[]).find(function(p,i){ return ((p&&p.m)?Number(p.m):(i+1))===mes1; });
+    if(prI && estadoPr(prI).t==='isento') throw new Error('Mês isento — não leva factura');
+    if(a && Number(a.bolsaPct)>=100) throw new Error('Aluno com bolsa de 100 % — não leva factura');
     if(!_ftLoaded){ var ok=await carregarFacturas(); if(!ok){ var e0=new Error('facturas indisponível'); e0.code='PGRST205'; throw e0; } f=ftExistente(a,mes1,comMulta); if(f) return f; }
     var ano=anoLectivo();
     var numero=await proximo('FT', ano);
@@ -45319,6 +45323,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     if(pr.st==='isento') return {t:'isento',multa:0};
     var st='divida';
     try{ if(typeof window.__estadoPropina==='function') st=window.__estadoPropina(pr); }catch(e){}
+    if(st==='isento') return {t:'isento',multa:0};   /* v6.280: bolsa 100 % / mês isento — sem factura */
     if(st==='divida'){ var m=0; try{ m=(typeof window.__multaDe==='function')?(window.__multaDe(pr)||0):Math.round((pr.v||0)*(pr.multaPct||0)/100); }catch(e){} return {t:'divida',multa:m}; }
     return {t:'vencer',multa:0};
   }
@@ -51764,6 +51769,43 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       return e;
     };
     novo.__bolsa100=true; window.__estadoPropina=novo;
+  }
+  instalar(); setInterval(instalar, 3000);
+})();
+</script>
+
+<script>
+/* ═══ v6.280 — BOLSA E FACTURAS ═══════════════════════════════════════════
+   Quando a bolsa de um aluno é dada, mudada ou retirada, as facturas dele que
+   estão em aberto (emitidas, por liquidar) passam a SUBSTITUÍDAS — mantêm o nº
+   na série — e a próxima emissão sai com a propina nova. Igual ao acordo de multa. */
+(function(){
+  if(window.__bolsaFact) return; window.__bolsaFact=true;
+  function instalar(){
+    var orig=window.__setBolsa;
+    if(typeof orig!=='function' || orig.__bolsaFact) return;
+    var novo=function(alunoId, pct){
+      var a=null, antes=null;
+      try{ a=(typeof ALUNOS!=='undefined'?ALUNOS:[]).find(function(x){ return String(x.id)===String(alunoId); })||null; antes=a?(Number(a.bolsaPct)||0):null; }catch(e){}
+      var r=orig.apply(this, arguments);
+      try{
+        if(!a) return r;
+        var depois=Number(a.bolsaPct)||0; if(antes===depois) return r;
+        var eid=window._escolaId, sb=window._supabase, ligado=!!(sb&&eid&&eid!=='escola_demo'), nums=[];
+        (window.FACTURAS||[]).forEach(function(f){
+          if(f.aluno_num!==(a.num||'') || f.estado!=='emitida') return;
+          f.estado='substituida'; nums.push(f.numero);
+          if(ligado&&f.id) sb.from('facturas').update({estado:'substituida'}).eq('id',f.id).eq('escola_id',eid)
+            .then(function(x){ if(x&&x.error) console.warn('[Scholaris] factura '+f.numero+' → substituida: '+x.error.message); }, function(){});
+        });
+        if(nums.length){
+          try{ if(typeof logAudit==='function') logAudit('FACTURAS_SUBSTITUIDAS_BOLSA', a.nome+' ('+a.num+')', 'Bolsa '+antes+' % → '+depois+' %: '+nums.join(', ')); }catch(e){}
+          try{ if(typeof toast==='function') toast(nums.length+' factura(s) em aberto substituída(s) — a próxima sai com a bolsa nova'); }catch(e){}
+        }
+      }catch(e){ console.warn('[Scholaris] bolsa/facturas:', e&&e.message); }
+      return r;
+    };
+    novo.__bolsaFact=true; window.__setBolsa=novo;
   }
   instalar(); setInterval(instalar, 3000);
 })();
