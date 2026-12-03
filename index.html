@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.281</span>
+    <span class="logo-ver">v6.282</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -40124,12 +40124,15 @@ window.trimestreActual = function(d){
     var D = (typeof DESPESAS_REG!=='undefined' && Array.isArray(DESPESAS_REG)) ? DESPESAS_REG : [];
     var rec = {propina:0, taxa_fixa:0, avulso:0};
     var porMes = {}; for(var m=mIni;m<=mFim;m++) porMes[m]={propina:0,taxa_fixa:0,avulso:0,despesa:0};
+    /* v6.282: receita única — antes de Janeiro (0) e depois de Dezembro (13) do ano lectivo */
+    if(mIni===1) porMes[0]={propina:0,taxa_fixa:0,avulso:0,despesa:0};
+    if(mFim===12) porMes[13]={propina:0,taxa_fixa:0,avulso:0,despesa:0};
     var nPags = 0;
     P.forEach(function(p){
-      if(!p || p.estado==='estornado') return;
-      var v = +(p.valorTotal||0); if(v<=0) return;
-      var mm = p.data ? parseInt(String(p.data).slice(5,7),10) : 0;
-      if(mm<mIni || mm>mFim) return;
+      if(!window.__rcConta(p)) return;   /* v6.282: confirmados, sem estornados nem por confirmar */
+      var v = +(p.valorTotal||0);
+      var mm = window.__rcMes(p);
+      if(!porMes[mm]) return;
       var f = (window.Fin && window.Fin.familia) ? window.Fin.familia(p) : (p.familia||'avulso');
       if(rec[f]==null) f='avulso';
       rec[f]+=v; if(porMes[mm]) porMes[mm][f]+=v; nPags++;
@@ -40148,6 +40151,10 @@ window.trimestreActual = function(d){
     return {rec:rec, porMes:porMes, despCat:despCat, totRec:totRec, totDesp:totDesp, resultado:totRec-totDesp, nPags:nPags, mIni:mIni, mFim:mFim};
   }
 
+  /* v6.282: linhas do detalhe mensal — antes de Janeiro e depois de Dezembro só quando têm valor */
+  function mesesDe(dt){ var L=[]; [0].concat(Array.from({length:dt.mFim-dt.mIni+1},function(_,k){ return dt.mIni+k; })).concat([13]).forEach(function(m){ var p=dt.porMes[m]; if(!p) return; if((m===0||m===13) && !(p.propina+p.taxa_fixa+p.avulso)) return; L.push(m); }); return L; }
+  function rotMes(m){ return window.__rcRotulo?window.__rcRotulo(m):MESES[m-1]; }
+  window.__balMesesDe=mesesDe; window.__balRotMes=rotMes;
   // ---- RENDER (uma vista, HTML gerado dos dados) ----
   window.balancetePRO = function(){
     var body = document.getElementById('pag-tab-body');
@@ -40201,9 +40208,9 @@ window.trimestreActual = function(d){
     h += '<div style="font-weight:700;font-size:15px;margin:18px 0 8px">Detalhe mensal</div>';
     h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">';
     h += '<thead><tr style="text-align:left;color:var(--t2);border-bottom:1px solid var(--b2)"><th style="padding:8px">Mes</th><th style="padding:8px;text-align:right">Propinas</th><th style="padding:8px;text-align:right">Taxas</th><th style="padding:8px;text-align:right">Avulsos</th><th style="padding:8px;text-align:right">Entradas</th><th style="padding:8px;text-align:right">Despesas</th><th style="padding:8px;text-align:right">Saldo</th></tr></thead><tbody>';
-    for(var mm=mIni;mm<=mFim;mm++){
+    for(var _i=0,_L=mesesDe(dt);_i<_L.length;_i++){ var mm=_L[_i];
       var pm=dt.porMes[mm]; var ent=pm.propina+pm.taxa_fixa+pm.avulso; var saldo=ent-pm.despesa;
-      h += '<tr onclick="window.__verEntradas('+mm+','+mm+')" style="border-bottom:1px solid var(--b);cursor:pointer" title="Ver quem pagou em '+MESES[mm-1]+'"><td style="padding:8px;font-weight:600"><i class="ti ti-eye" style="font-size:11px;color:var(--t3);margin-right:5px"></i>'+MESES[mm-1]+'</td>'+
+      h += '<tr onclick="window.__verEntradas('+mm+','+mm+')" style="border-bottom:1px solid var(--b);cursor:pointer" title="Ver quem pagou em '+rotMes(mm)+'"><td style="padding:8px;font-weight:600"><i class="ti ti-eye" style="font-size:11px;color:var(--t3);margin-right:5px"></i>'+rotMes(mm)+'</td>'+
         '<td style="padding:8px;text-align:right">'+money(pm.propina)+'</td>'+
         '<td style="padding:8px;text-align:right">'+money(pm.taxa_fixa)+'</td>'+
         '<td style="padding:8px;text-align:right">'+money(pm.avulso)+'</td>'+
@@ -40264,9 +40271,9 @@ window.trimestreActual = function(d){
       aoa.push(['DETALHE MENSAL']);
       aoa.push(['Mes','Propinas','Taxas','Avulsos','Entradas','Despesas','Saldo']);
       var rowDetalheStart = aoa.length;
-      for(var mm=E.mIni;mm<=E.mFim;mm++){
+      for(var _i=0,_L=window.__balMesesDe(dt);_i<_L.length;_i++){ var mm=_L[_i];
         var pm=dt.porMes[mm]; var ent=pm.propina+pm.taxa_fixa+pm.avulso; var saldo=ent-pm.despesa;
-        aoa.push([MESES[mm-1], n(pm.propina), n(pm.taxa_fixa), n(pm.avulso), n(ent), n(pm.despesa), n(saldo)]);
+        aoa.push([window.__balRotMes(mm), n(pm.propina), n(pm.taxa_fixa), n(pm.avulso), n(ent), n(pm.despesa), n(saldo)]);
       }
       aoa.push(['TOTAL', n(dt.rec.propina), n(dt.rec.taxa_fixa), n(dt.rec.avulso), n(dt.totRec), n(dt.totDesp), n(dt.resultado)]);
 
@@ -40298,9 +40305,9 @@ window.trimestreActual = function(d){
       var cats=Object.keys(dt.despCat).sort(function(a,b){return dt.despCat[b]-dt.despCat[a];});
       var linhasDesp = cats.map(function(k){ return '<tr><td>'+nomeCat(k)+'</td><td class="r">'+m(dt.despCat[k])+'</td></tr>'; }).join('');
       var linhasMes='';
-      for(var mm=E.mIni;mm<=E.mFim;mm++){
+      for(var _i=0,_L=window.__balMesesDe(dt);_i<_L.length;_i++){ var mm=_L[_i];
         var pm=dt.porMes[mm]; var ent=pm.propina+pm.taxa_fixa+pm.avulso; var saldo=ent-pm.despesa;
-        linhasMes += '<tr><td>'+MESES[mm-1]+'</td><td class="r">'+m(pm.propina)+'</td><td class="r">'+m(pm.taxa_fixa)+'</td><td class="r">'+m(pm.avulso)+'</td><td class="r g">'+m(ent)+'</td><td class="r rd">'+m(pm.despesa)+'</td><td class="r b">'+m(saldo)+'</td></tr>';
+        linhasMes += '<tr><td>'+window.__balRotMes(mm)+'</td><td class="r">'+m(pm.propina)+'</td><td class="r">'+m(pm.taxa_fixa)+'</td><td class="r">'+m(pm.avulso)+'</td><td class="r g">'+m(ent)+'</td><td class="r rd">'+m(pm.despesa)+'</td><td class="r b">'+m(saldo)+'</td></tr>';
       }
       var resPos = dt.resultado>=0;
       var html = '<!doctype html><html><head><meta charset="utf-8"><title>Balancete</title>'+
@@ -41546,8 +41553,8 @@ window.trimestreActual = function(d){
   window.__entradasMov=function(mes){
     var r=rng(mes);
     return (typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[])
-      .filter(function(p){ if(!p||!p.data||p.estado==='estornado'||!((p.valorTotal||0)>0)) return false; var mm=parseInt(String(p.data).slice(5,7),10); return mm>=r.i && mm<=r.f; })
-      .map(function(p){ return { data:p.data||'', mes:parseInt(String(p.data).slice(5,7),10), num:p.alunoNum||'', nome:p.alunoNome||'', turma:p.turmaId||'', cat:catEntrada(p), desc:descEntrada(p), canal:canalNome(p.canal), recibo:(p.reciboNum||(window.__reciboDe?window.__reciboDe(p):'')), valor:p.valorTotal||0, estado:p.estado||'' }; })
+      .filter(function(p){ if(!window.__rcConta(p)) return false; var mm=window.__rcMes(p); if(mm===0||mm===13) return r.i===1&&r.f===12; return mm>=r.i && mm<=r.f; })   /* v6.282: receita única */
+      .map(function(p){ return { data:p.data||'', mes:window.__rcMes(p), num:p.alunoNum||'', nome:p.alunoNome||'', turma:p.turmaId||'', cat:catEntrada(p), desc:descEntrada(p), canal:canalNome(p.canal), recibo:(p.reciboNum||(window.__reciboDe?window.__reciboDe(p):'')), valor:p.valorTotal||0, estado:p.estado||'' }; })
       .sort(function(a,b){ return (a.data||'').localeCompare(b.data||''); });
   };
   window.__saidasMov=function(mes){
@@ -43329,17 +43336,19 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var el=document.getElementById('dash-entradas-c'); if(!el) return;
     if(!podeVer()){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito.</div>'; return; }
     var m=window.__dashEntMes;
-    var pags=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return p&&p.data&&p.estado!=='estornado'; });
-    var porMes=[]; for(var i=1;i<=12;i++){ porMes.push(pags.filter(function(p){ return parseInt(String(p.data).slice(5,7),10)===i; }).reduce(function(s,p){ return s+(p.valorTotal||0); },0)); }
-    var doMes=pags.filter(function(p){ return parseInt(String(p.data).slice(5,7),10)===m; });
-    var totMes=doMes.reduce(function(s,p){ return s+(p.valorTotal||0); },0);
-    var totAno=porMes.reduce(function(s,v){ return s+v; },0);
+    /* v6.282: receita única — só confirmados, pelo mês no ano lectivo; o total do ano inclui o recebido antes de Janeiro */
+    var RC=window.__receita();
+    var pags=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return window.__rcConta(p); });
+    var porMes=[]; for(var i=1;i<=12;i++){ porMes.push(RC.porMes[i].total); }
+    var doMes=pags.filter(function(p){ return window.__rcMes(p)===m; });
+    var totMes=RC.porMes[m]?RC.porMes[m].total:0;
+    var totAno=RC.total;
     var canais={}; doMes.forEach(function(p){ var c={transferencia:'Transferência',deposito:'Depósito',pos:'POS',numerario:'Numerário'}[p.canal]||p.canal||'—'; canais[c]=(canais[c]||0)+(p.valorTotal||0); });
-    var porConf=doMes.filter(function(p){ return p.estado==='por_confirmar'; }).reduce(function(s,p){ return s+(p.valorTotal||0); },0);
+    var porConf=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return p&&p.estado==='por_confirmar'&&window.__rcMes(p)===m; }).reduce(function(s,p){ return s+(p.valorTotal||0); },0);
     var h='<div style="display:flex;gap:10px;align-items:center;margin-bottom:14px">'+selMes(m,'window.__setDashEntMes')+'</div>';
     h+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">'
       +kpi('Entradas de '+MZ[m-1], fmt(totMes)+' MZM','var(--g)', doMes.length+' recibo(s)')
-      +kpi('Total do Ano', fmt(totAno)+' MZM','var(--a)','média mensal '+fmt(Math.round(totAno/12)))
+      +kpi('Total do ano lectivo', fmt(totAno)+' MZM','var(--a)', RC.antes?('inclui '+fmt(RC.antes)+' recebidos antes de Janeiro'):'todas as entradas confirmadas')
       +kpi('Por confirmar (mês)', fmt(porConf)+' MZM','var(--am)','depósitos/transferências')
       +'</div>';
     h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct"><i class="ti ti-trending-up"></i> Entradas por mês (ano)</span></div><div class="cb">'+grafico(porMes,'#16a34a')+'</div></div>';
@@ -51052,7 +51061,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 }
 </style>
 <script>
-/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276; substituídas: v6.277; total sem anuladas: v6.278) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
+/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276; substituídas: v6.277; total sem anuladas: v6.278; receita única: v6.282) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
    Página «Exportar Relatórios» (Gestão Financeira › Relatórios), para gestor,
    director e gestor financeiro. Nove relatórios, com filtros, pré-visualização
    e exportação em Excel (SheetJS, /vendor) e PDF (documento dentro da app):
@@ -51271,8 +51280,10 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       if(e==='isento'){ r.isen+=v; return; }
       r.esp+=v; if(e==='pago') r.cob+=v; else if(e==='divida'){ r.div+=v; r.mul+=multa(p); } else r.fut+=v;
     }); });
-    var a0=String(ano());
-    pags().forEach(function(p){ if(!p||p.estado==='estornado') return; var d=String(p.data||''); if(d.slice(0,4)!==a0) return; var i=parseInt(d.slice(5,7),10)-1; if(R[i]) R[i].cx+=Number(p.valorTotal)||0; });
+    /* «Recebido no mês» = a receita única (pagamentos confirmados, pelo dia em que entraram) */
+    var RC=window.__receita?window.__receita():null;
+    if(RC){ R.forEach(function(r,i){ r.cx=RC.porMes[i+1].total; }); }
+    else pags().forEach(function(p){ if(!p||p.estado==='estornado') return; var d=String(p.data||''); if(d.slice(0,4)!==String(ano())) return; var i=parseInt(d.slice(5,7),10)-1; if(R[i]) R[i].cx+=Number(p.valorTotal)||0; });
     var T={esp:0,cob:0,div:0,mul:0,fut:0,cx:0};
     var linhas=R.map(function(r,i){ Object.keys(T).forEach(function(k){ T[k]+=r[k]; }); var venc=r.cob+r.div;
       return [MES[i],r.esp,r.cob,r.div,r.mul,r.fut,pct(r.cob,venc),r.cx]; });
@@ -51283,8 +51294,9 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       num:[1,2,3,4,5,7], neg:[3],
       linhas:linhas,
       totais:['TOTAL',T.esp,T.cob,T.div,T.mul,T.fut,pct(T.cob,vT),T.cx],
-      resumo:[['Esperado no ano',n2(T.esp)+' MT'],['Cobrado',n2(T.cob)+' MT'],['Em dívida',n2(T.div)+' MT'],['Cobrado do vencido',pct(T.cob,vT)]],
-      nota:'«Recebido no mês» soma todos os pagamentos com data nesse mês (propinas, matrículas e outros), pelo dia em que o dinheiro entrou.'
+      resumo:[['Esperado no ano',n2(T.esp)+' MT'],['Cobrado',n2(T.cob)+' MT'],['Em dívida',n2(T.div)+' MT'],['Cobrado do vencido',pct(T.cob,vT)]]
+        .concat(RC?[['Receita do ano lectivo',n2(RC.total)+' MT']].concat(RC.antes?[['Recebido antes de Janeiro',n2(RC.antes)+' MT']]:[]).concat(RC.porMes[12].total?[['Recebido em Dezembro',n2(RC.porMes[12].total)+' MT']]:[]).concat(RC.depois?[['Recebido depois de Dezembro',n2(RC.depois)+' MT']]:[]):[]),
+      nota:'«Recebido no mês» é a receita: todos os pagamentos confirmados (propinas, matrículas, inscrições e outros), pelo dia em que o dinheiro entrou. Esperado, cobrado e em dívida são a cobrança das propinas de cada mês.'
     };
   }
 
@@ -51917,6 +51929,197 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     }catch(e){}
   }
   setTimeout(tentar, 25000); setInterval(tentar, 5*60000);
+})();
+</script>
+
+<script>
+/* ═══ v6.282 — RECEITA ÚNICA ═════════════════════════════════════════════════
+   A Scholaris calcula a receita de uma só forma, em todas as páginas:
+     receita = pagamentos CONFIRMADOS (sem estornados nem «por confirmar»),
+               pela data em que o dinheiro entrou, de todos os tipos
+               (propinas e multas, matrículas e inscrições, outros).
+   O âmbito é o ANO LECTIVO em vista: o que foi pago para esse ano conta nele.
+   Pagamentos adiantados (ex.: matrículas pagas em Outubro–Dezembro do ano
+   anterior) aparecem na linha «Recebido antes de Janeiro»; pagamentos depois
+   de Dezembro, na linha «Recebido depois de Dezembro». Cada mês mostra só o
+   que entrou nesse mês.
+   «Propinas pagas por mês da propina» é outra medida — a COBRANÇA de propinas
+   (quanto de cada mês já foi pago) — e aparece com esse nome, nunca como receita.
+   Usado por: Balancete, Fluxo de Caixa, Previsão de Receita, Orçamento vs Real,
+   Dashboard de Entradas, Registo de Pagamentos e Exportar Relatórios. ═══════ */
+(function(){
+  if(window.__receitaUnica) return; window.__receitaUnica=true;
+  var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var M3=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  var FORA=['estornado','por_confirmar','anulado','rejeitado','cancelado'];
+  var MAXM=11;
+  function anoV(){ try{ return window.__anoVista?window.__anoVista():(parseInt(CONFIG.anoLectivo,10)||new Date().getFullYear()); }catch(e){ return new Date().getFullYear(); } }
+  function pags(){ try{ return Array.isArray(PAGAMENTOS)?PAGAMENTOS:[]; }catch(e){ return []; } }
+  function alunos(){ try{ return Array.isArray(ALUNOS)?ALUNOS:[]; }catch(e){ return []; } }
+  function fam(p){ var f='avulso'; try{ f=(window.Fin&&window.Fin.familia)?window.Fin.familia(p):(p.familia||'avulso'); }catch(e){} return (f==='propina'||f==='taxa_fixa')?f:'avulso'; }
+  function fmt(n){ try{ return Math.round(n||0).toLocaleString('pt-PT').replace(/ /g,' '); }catch(e){ return String(Math.round(n||0)); } }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+  /* Conta como receita? */
+  window.__rcConta=function(p){
+    if(!p) return false;
+    if(FORA.indexOf(String(p.estado||'confirmado'))>=0) return false;
+    return (Number(p.valorTotal)||0)>0;
+  };
+  /* Mês da receita no ano lectivo em vista: 1–12; 0 = antes de Janeiro; 13 = depois de Dezembro; -1 = sem data */
+  window.__rcMes=function(p){
+    var d=String((p&&p.data)||''), y=parseInt(d.slice(0,4),10), m=parseInt(d.slice(5,7),10), a=anoV();
+    if(!y||!m) return -1;
+    if(y<a) return 0;
+    if(y>a) return 13;
+    return m;
+  };
+  window.__rcRotulo=function(m){ return m===0?'Recebido antes de Janeiro':m===13?'Recebido depois de Dezembro':(MESES[m-1]||''); };
+  window.__rcRotuloCurto=function(m){ return m===0?'Antes Jan':m===13?'Depois Dez':(M3[m-1]||''); };
+
+  /* A receita do ano lectivo em vista */
+  window.__receita=function(){
+    var porMes=[], i, r={ total:0, propina:0, taxa_fixa:0, avulso:0, n:0, aConfirmar:0, nAConfirmar:0, semData:0 };
+    for(i=0;i<=13;i++) porMes.push({ total:0, propina:0, taxa_fixa:0, avulso:0, n:0 });
+    pags().forEach(function(p){
+      if(!p) return;
+      if(String(p.estado||'')==='por_confirmar'){ r.aConfirmar+=Number(p.valorTotal)||0; r.nAConfirmar++; return; }
+      if(!window.__rcConta(p)) return;
+      var m=window.__rcMes(p), v=Number(p.valorTotal)||0, f=fam(p);
+      if(m<0){ r.semData+=v; return; }
+      porMes[m].total+=v; porMes[m][f]+=v; porMes[m].n++;
+      r.total+=v; r[f]+=v; r.n++;
+    });
+    r.porMes=porMes; r.antes=porMes[0].total; r.depois=porMes[13].total; r.ano=anoV();
+    return r;
+  };
+
+  /* Cobrança de propinas pelo mês da propina (não é receita): previsto, pago, em dívida, por vencer */
+  function estadoP(p){ try{ return window.__estadoPropina?window.__estadoPropina(p):(p.st==='pago'?'pago':'divida'); }catch(e){ return 'divida'; } }
+  window.__cobrancaPropinas=function(){
+    var M=[]; for(var i=0;i<MAXM;i++) M.push({ previsto:0, pago:0, divida:0, futuro:0 });
+    alunos().forEach(function(a){ (a.propinas||[]).forEach(function(p,j){
+      var k=(p&&p.m)?(Number(p.m)-1):j; if(k<0||k>=MAXM||!p) return;
+      var e=estadoP(p), v=Number(p.v)||0; if(e==='isento'||p.st==='isento'||v<=0) return;
+      M[k].previsto+=v; if(e==='pago'||p.st==='pago') M[k].pago+=v; else if(e==='divida') M[k].divida+=v; else M[k].futuro+=v;
+    }); });
+    var T={ previsto:0, pago:0, divida:0, futuro:0 }; M.forEach(function(x){ for(var k in T) T[k]+=x[k]; });
+    return { meses:M, total:T };
+  };
+  function pct(a,b){ return b?Math.round(a*100/b):0; }
+
+  /* Fluxo de Caixa e Previsão deixam de ter receitas próprias */
+  try{
+    window.getTotalPagoMes=function(mes){   /* propinas pagas do mês da propina, sem inventar 4 500 quando o valor é 0 */
+      return alunos().reduce(function(s,a){ var p=(a.propinas||[])[mes-1]; return s+((p&&p.st==='pago')?(Number(p.v)||0):0); },0);
+    };
+  }catch(e){}
+
+  function despesasMes(m){
+    try{ var a=String(anoV()), mm=String(m).padStart(2,'0');
+      return (Array.isArray(DESPESAS_REG)?DESPESAS_REG:[]).filter(function(d){ var dt=String(d&&d.data||''); return dt.slice(5,7)===mm && (dt.slice(0,4)===a || !/^\d{4}/.test(dt)); })
+        .reduce(function(s,d){ return s+(Number(d.valor)||0); },0);
+    }catch(e){ return 0; }
+  }
+  function guarda(el){ try{ return typeof finGuard==='function'?finGuard(el):true; }catch(e){ return true; } }
+  function card(l,v,c,s){ return '<div style="flex:1;min-width:170px;background:var(--card);border:1px solid var(--b);border-radius:12px;padding:12px 14px"><div style="font-size:11px;color:var(--t2)">'+esc(l)+'</div><div style="font-size:19px;font-weight:800;color:'+c+'">'+v+'</div>'+(s?('<div style="font-size:11px;color:var(--t3);margin-top:2px">'+esc(s)+'</div>'):'')+'</div>'; }
+
+  /* ── Fluxo de Caixa ── */
+  function linhasFluxo(){
+    var R=window.__receita(), C=window.__cobrancaPropinas(), L=[], saldo=0;
+    var ms=[]; if(R.porMes[0].total) ms.push(0); for(var m=1;m<=12;m++) ms.push(m); if(R.porMes[13].total) ms.push(13);
+    ms.forEach(function(m){
+      var rec=R.porMes[m].total, desp=(m>=1&&m<=12)?despesasMes(m):0, res=rec-desp; saldo+=res;
+      var c=(m>=1&&m<=MAXM)?C.meses[m-1]:null;
+      L.push({ m:m, rec:rec, prop:R.porMes[m].propina, taxas:R.porMes[m].taxa_fixa, outros:R.porMes[m].avulso, desp:desp, res:res, saldo:saldo,
+        cob:c&&c.previsto?pct(c.pago,c.previsto):null, previsto:c?c.previsto:0 });
+    });
+    return { R:R, C:C, L:L };
+  }
+  window.rFluxoCaixa=function(){
+    var el=document.getElementById('fluxo-caixa-c'); if(!el||!guarda(el)) return;
+    var F=linhasFluxo(), R=F.R, L=F.L, totDesp=L.reduce(function(s,r){ return s+r.desp; },0), res=R.total-totDesp;
+    var max=Math.max.apply(null, L.map(function(r){ return Math.max(r.rec,r.desp); }).concat([1]));
+    var h='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+      +card('Receita do ano lectivo '+R.ano, fmt(R.total)+' MZM','var(--g)', R.antes?('inclui '+fmt(R.antes)+' recebidos antes de Janeiro'):'todas as entradas confirmadas')
+      +card('Despesas', fmt(totDesp)+' MZM','var(--r)')
+      +card('Resultado', fmt(res)+' MZM', res>=0?'var(--g)':'var(--r)')
+      +(R.aConfirmar?card('Por confirmar (fora da receita)', fmt(R.aConfirmar)+' MZM','var(--am)', R.nAConfirmar+' pagamento(s)'):'')
+      +'</div>';
+    h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct">Receita vs Despesa por mês</span><span style="font-size:10px;color:var(--t2)"><span style="color:var(--g)">■</span> Receita <span style="color:var(--r);margin-left:6px">■</span> Despesas</span></div><div class="cb" style="display:flex;gap:6px;align-items:flex-end;height:150px;overflow-x:auto">'
+      +L.map(function(r){ var hr=Math.round(r.rec/max*110), hd=Math.round(r.desp/max*110);
+        return '<div style="flex:1;min-width:34px;text-align:center"><div style="display:flex;gap:2px;align-items:flex-end;justify-content:center;height:112px">'
+          +'<div title="Receita: '+fmt(r.rec)+'" style="width:12px;height:'+hr+'px;background:var(--g);border-radius:2px"></div>'
+          +'<div title="Despesas: '+fmt(r.desp)+'" style="width:12px;height:'+hd+'px;background:var(--r);border-radius:2px"></div></div>'
+          +'<div style="font-size:9px;color:var(--t3);margin-top:3px">'+esc(window.__rcRotuloCurto(r.m))+'</div></div>'; }).join('')
+      +'</div></div>';
+    h+='<div class="card"><div class="ch"><span class="ct">Fluxo mensal</span><button class="btn btn-g btn-sm" onclick="window.__fluxoExcel()"><i class="ti ti-download"></i> Excel</button></div>'
+      +'<div class="tw"><table><thead><tr><th>Mês</th><th style="text-align:right">Propinas</th><th style="text-align:right">Matrículas e inscrições</th><th style="text-align:right">Outros</th><th style="text-align:right">Receita</th><th style="text-align:right">Despesas</th><th style="text-align:right">Resultado</th><th style="text-align:right">Saldo acum.</th><th style="text-align:center" title="Quanto das propinas desse mês já foi pago">Cobrança de propinas</th></tr></thead><tbody>'
+      +L.map(function(r){ var fora=(r.m===0||r.m===13);
+        return '<tr'+(fora?' style="background:var(--bg3)"':'')+'><td style="font-weight:700">'+esc(window.__rcRotulo(r.m))+'</td>'
+          +'<td style="text-align:right;font-family:var(--fm)">'+fmt(r.prop)+'</td><td style="text-align:right;font-family:var(--fm)">'+fmt(r.taxas)+'</td><td style="text-align:right;font-family:var(--fm)">'+fmt(r.outros)+'</td>'
+          +'<td style="text-align:right;font-family:var(--fm);color:var(--g);font-weight:700">'+fmt(r.rec)+'</td>'
+          +'<td style="text-align:right;font-family:var(--fm);color:var(--r)">'+(r.desp?fmt(r.desp):'—')+'</td>'
+          +'<td style="text-align:right;font-family:var(--fm);font-weight:700;color:'+(r.res>=0?'var(--g)':'var(--r)')+'">'+(r.res>=0?'+':'')+fmt(r.res)+'</td>'
+          +'<td style="text-align:right;font-family:var(--fm);font-weight:700;color:'+(r.saldo>=0?'var(--a)':'var(--r)')+'">'+fmt(r.saldo)+'</td>'
+          +'<td style="text-align:center;font-size:11px;font-weight:700;color:'+(r.cob==null?'var(--t3)':r.cob>=80?'var(--g)':r.cob>=50?'var(--am)':'var(--r)')+'">'+(r.cob==null?'—':r.cob+' %')+'</td></tr>'; }).join('')
+      +'<tr style="font-weight:800;border-top:2px solid var(--b2)"><td>TOTAL</td><td style="text-align:right">'+fmt(R.propina)+'</td><td style="text-align:right">'+fmt(R.taxa_fixa)+'</td><td style="text-align:right">'+fmt(R.avulso)+'</td><td style="text-align:right;color:var(--g)">'+fmt(R.total)+'</td><td style="text-align:right;color:var(--r)">'+fmt(totDesp)+'</td><td style="text-align:right">'+fmt(res)+'</td><td></td><td style="text-align:center">'+(F.C.total.previsto?pct(F.C.total.pago,F.C.total.previsto)+' %':'—')+'</td></tr>'
+      +'</tbody></table></div>'
+      +'<div style="font-size:11px;color:var(--t3);padding:8px 12px">Receita = pagamentos confirmados, pelo dia em que entraram. «Cobrança de propinas» = quanto das propinas desse mês (Janeiro a Novembro) já foi pago.</div></div>';
+    el.innerHTML=h;
+  };
+  window.__fluxoExcel=function(){
+    function go(){
+      var F=linhasFluxo(), aoa=[['Fluxo de Caixa — ano lectivo '+F.R.ano],[],['Mês','Propinas','Matrículas e inscrições','Outros','Receita','Despesas','Resultado','Saldo acumulado','Cobrança de propinas (%)']];
+      F.L.forEach(function(r){ aoa.push([window.__rcRotulo(r.m), Math.round(r.prop), Math.round(r.taxas), Math.round(r.outros), Math.round(r.rec), Math.round(r.desp), Math.round(r.res), Math.round(r.saldo), r.cob==null?'':r.cob]); });
+      aoa.push(['TOTAL', Math.round(F.R.propina), Math.round(F.R.taxa_fixa), Math.round(F.R.avulso), Math.round(F.R.total)]);
+      var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Fluxo'); XLSX.writeFile(wb, 'Fluxo_de_Caixa_'+F.R.ano+'.xlsx');
+    }
+    if(window.XLSX) return go();
+    var s=document.createElement('script'); s.src='/vendor/xlsx-0.20.3.full.min.js'; s.onload=go; s.onerror=function(){ try{ toast('Não foi possível carregar o Excel'); }catch(e){} }; document.head.appendChild(s);
+  };
+
+  /* ── Previsão de Receita ── */
+  window.rPrevisaoReceita=function(){
+    var el=document.getElementById('previsao-receita-c'); if(!el||!guarda(el)) return;
+    var R=window.__receita(), C=window.__cobrancaPropinas(), T=C.total;
+    var vencido=T.pago+T.divida, taxa=vencido?T.pago/vencido:0;
+    var prevista=R.total+T.divida*taxa+T.futuro*taxa;
+    var h='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+      +card('Receita até hoje', fmt(R.total)+' MZM','var(--g)','todas as entradas confirmadas do ano lectivo')
+      +card('Receita prevista no fim do ano', fmt(prevista)+' MZM','var(--a)','se a cobrança continuar a '+Math.round(taxa*100)+' %')
+      +card('Propinas em dívida', fmt(T.divida)+' MZM','var(--r)')
+      +card('Propinas por vencer', fmt(T.futuro)+' MZM','var(--t2)')
+      +'</div>';
+    h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct">Cobrança de propinas (Janeiro a Novembro)</span></div><div class="cb">'
+      +'<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:13px">Pago do que já venceu</span><span style="font-size:20px;font-weight:800;color:'+(taxa>=.8?'var(--g)':taxa>=.5?'var(--am)':'var(--r)')+'">'+Math.round(taxa*100)+' %</span></div>'
+      +'<div style="height:14px;background:var(--bg3);border-radius:99px;overflow:hidden;margin-bottom:12px"><div style="width:'+Math.round(taxa*100)+'%;height:100%;background:'+(taxa>=.8?'var(--g)':taxa>=.5?'var(--am)':'var(--r)')+'"></div></div>'
+      +'<div style="display:flex;gap:4px;flex-wrap:wrap">'+C.meses.map(function(x,i){ var p=x.previsto?pct(x.pago,x.previsto):0, cor=!x.previsto?'var(--bg3)':p>=80?'var(--g)':p>=50?'var(--am)':'var(--r)';
+          return '<div title="'+MESES[i]+': '+p+' % pago" style="width:46px;padding:4px 0;border-radius:6px;background:'+cor+';color:#fff;text-align:center;font-size:10px;font-weight:700">'+M3[i]+'<br>'+(x.previsto?p+'%':'—')+'</div>'; }).join('')+'</div>'
+      +'<div style="font-size:11px;color:var(--t3);margin-top:8px">Propinas previstas no ano: '+fmt(T.previsto)+' MZM · pagas: '+fmt(T.pago)+' MZM. A receita inclui também matrículas, inscrições e outros pagamentos.</div>'
+      +'</div></div>';
+    el.innerHTML=h;
+  };
+
+  /* ── Orçamento vs Real: a receita real é a mesma de todo o lado ── */
+  function instalarOrc(){
+    var o=window.orcTotaisReais; if(typeof o!=='function'||o.__rcUnica) return;
+    var n=function(){
+      var r=o.apply(this, arguments)||{}, rec=window.__receita().total, al=r.alunosReais||0;
+      var recPA=al?Math.round(rec/al):0;
+      return Object.assign({}, r, { recReal:rec, resultado:rec-(r.despReal||0), recPorAluno:recPA, lucroPorAluno:recPA-(r.despPorAluno||0) });
+    };
+    n.__rcUnica=true; window.orcTotaisReais=n;
+  }
+  instalarOrc(); setInterval(instalarOrc, 3000);
+
+  /* ── botão antigo «Exportar» de fluxo/orçamento/despesas: o fluxo vai para o Excel novo ── */
+  (function(){
+    var orig=window.exportarRelatorioFinanceiro;
+    if(typeof orig!=='function' || orig.__rcUnica) return;
+    var n=function(tipo){ if(tipo==='fluxo'){ window.__fluxoExcel(); return; } return orig.apply(this, arguments); };
+    n.__rcUnica=true; n.__relx=orig.__relx; window.exportarRelatorioFinanceiro=n;
+  })();
 })();
 </script>
 </body>
