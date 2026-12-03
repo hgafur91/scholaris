@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.280</span>
+    <span class="logo-ver">v6.281</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45266,6 +45266,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     })||null;
   }
   window.__ftNumeroExistente=function(a, mes1, comMulta){ var f=ftExistente(a,mes1,comMulta); return f?f.numero:''; };
+  /* v6.281: para a emissão mensal automática */
+  window.__ftObter=function(a, mes1, comMulta, base, multa){ return obterFactura(a, mes1, comMulta, base, multa); };
+  window.__ftExiste=function(a, mes1){ return ftExistente(a, mes1, false); };
 
   /* v6.279 — uma factura por aluno e mês, mesmo com pedidos ao mesmo tempo (duplo clique,
      mudar o mês na janela): o segundo pedido espera pelo primeiro e recebe a mesma factura.
@@ -51808,6 +51811,112 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     novo.__bolsaFact=true; window.__setBolsa=novo;
   }
   instalar(); setInterval(instalar, 3000);
+})();
+</script>
+
+<script>
+/* ═══ v6.281 — FACTURAS DO MÊS, EMITIDAS AUTOMATICAMENTE ══════════════════════
+   No início de cada mês de propina (Janeiro a Novembro), a primeira pessoa da
+   direcção ou da gestão financeira que abre a app emite a factura desse mês a
+   cada aluno que ainda não a tem — com a propina já com a bolsa, sem multa (a
+   multa entra no recibo, se o aluno pagar tarde). Não leva factura quem já pagou
+   o mês, quem está isento ou tem bolsa de 100 %, nem propina de valor 0.
+   Para não haver duas pessoas a emitir ao mesmo tempo (os nºs da série são
+   reservados no servidor e não podem ficar com buracos), a vez é marcada em
+   escolas.config.ftMensal antes de começar. O índice único da base
+   (facturas_um_mes_activa) é a segunda protecção.
+   window.__ftMensalPrevia(mes) mostra quem levaria factura, sem emitir nada. ═══ */
+(function(){
+  if(window.__ftMensal) return; window.__ftMensal=true;
+  var PAPEIS=['gestor','director','gestor-financeiro'], MAXM=11, VALIDADE_MIN=20;
+  function papel(){ try{ return typeof curRole!=='undefined'?curRole:''; }catch(e){ return ''; } }
+  function quem(){ try{ return (curUser&&curUser.nome)||''; }catch(e){ return ''; } }
+  function sb(){ return window._supabase||null; }
+  function eid(){ return window._escolaId||''; }
+  function anoA(){ try{ return window.__anoActivo?window.__anoActivo():0; }catch(e){ return 0; } }
+  function anoV(){ try{ return window.__anoVista?window.__anoVista():anoA(); }catch(e){ return anoA(); } }
+  function estado(p){ try{ return window.__estadoPropina?window.__estadoPropina(p):(p.st==='pago'?'pago':'divida'); }catch(e){ return 'divida'; } }
+  function propDe(a, mes){ return (a.propinas||[]).find(function(p,i){ return ((p&&p.m)?Number(p.m):(i+1))===mes; })||null; }
+
+  /* Quem leva a factura do mês */
+  function aEmitir(mes){
+    var L=[];
+    (typeof ALUNOS!=='undefined'&&Array.isArray(ALUNOS)?ALUNOS:[]).forEach(function(a){
+      if(!a||!a.num||Number(a.bolsaPct)>=100) return;
+      var p=propDe(a, mes); if(!p) return;
+      var e=estado(p); if(e==='pago'||e==='isento'||p.st==='pago'||p.st==='isento') return;
+      var v=Number(p.v)||0; if(v<=0) return;
+      if(window.__ftExiste&&window.__ftExiste(a, mes)) return;
+      L.push({a:a, v:v});
+    });
+    return L;
+  }
+  window.__ftMensalPrevia=function(mes){
+    mes=Number(mes)||(new Date().getMonth()+1);
+    var L=aEmitir(mes); return { mes:mes, alunos:L.length, total:L.reduce(function(s,x){ return s+x.v; },0), lista:L.map(function(x){ return x.a.num+' '+x.a.nome+' · '+x.v; }) };
+  };
+
+  /* A vez fica marcada na configuração da escola (lida, mexida só nesta chave e gravada) */
+  async function lerCfg(){ var r=await sb().from('escolas').select('config').eq('id',eid()).single(); if(r.error) throw r.error; return (r.data&&r.data.config)||{}; }
+  async function gravarCfg(fn){ var c=await lerCfg(); var n=Object.assign({}, c); n.ftMensal=fn(c.ftMensal||null); var r=await sb().from('escolas').update({config:n}).eq('id',eid()); if(r.error) throw r.error; return n.ftMensal; }
+  async function ficarComAVez(chave){
+    var token=Math.random().toString(36).slice(2)+Date.now().toString(36), livre=true;
+    await gravarCfg(function(at){
+      if(at&&at.chave===chave){
+        if(at.estado==='feito') { livre=false; return at; }
+        if(at.estado==='a correr' && (Date.now()-Number(at.inicio||0))<VALIDADE_MIN*60000){ livre=false; return at; }
+      }
+      return {chave:chave, token:token, estado:'a correr', por:quem(), inicio:Date.now()};
+    });
+    if(!livre) return null;
+    await new Promise(function(ok){ setTimeout(ok, 2500); });
+    var c=await lerCfg(); return (c.ftMensal&&c.ftMensal.token===token)?token:null;
+  }
+
+  var aCorrer=false, feitoNesta={};
+  async function emitirMes(mes, forcar){
+    if(aCorrer) return {erro:'já a correr'};
+    var ano=anoA(), chave=ano+'-'+String(mes).padStart(2,'0');
+    if(!sb()||!eid()||eid()==='escola_demo') return {erro:'sem ligação'};
+    if(PAPEIS.indexOf(papel())<0) return {erro:'sem permissão'};
+    if(typeof window.__ftObter!=='function') return {erro:'emissor de facturas indisponível'};
+    aCorrer=true;
+    try{
+      if(window.__ftCarregar) await window.__ftCarregar();       /* facturas frescas, de todos os computadores */
+      if(!aEmitir(mes).length && !forcar){ feitoNesta[chave]=true; return {n:0}; }
+      var token=await ficarComAVez(chave);
+      if(!token){ feitoNesta[chave]=true; return {erro:'outra pessoa já está a emitir ou já emitiu'}; }
+      if(window.__ftCarregar) await window.__ftCarregar();
+      var L=aEmitir(mes), n=0, falhas=[];
+      for(var i=0;i<L.length;i++){
+        try{ await window.__ftObter(L[i].a, mes, false, L[i].v, 0); n++; }
+        catch(e){ falhas.push(L[i].a.num+': '+((e&&e.message)||e)); }
+      }
+      await gravarCfg(function(at){ return Object.assign({}, at||{}, {chave:chave, estado:falhas.length?'com falhas':'feito', fim:Date.now(), emitidas:n, falhas:falhas.length}); });
+      feitoNesta[chave]=true;
+      var MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+      try{ if(typeof logAudit==='function') logAudit('FACTURAS_DO_MES', MES[mes-1]+' '+ano, n+' factura(s) emitida(s) automaticamente'+(falhas.length?(' · '+falhas.length+' falha(s): '+falhas.slice(0,5).join('; ')):'')); }catch(e){}
+      try{ if(n&&typeof toast==='function') toast('Facturas de '+MES[mes-1]+' emitidas: '+n+(falhas.length?(' · '+falhas.length+' falharam'):'')); }catch(e){}
+      if(falhas.length) console.warn('[Scholaris] facturas do mês — falhas:', falhas);
+      return {n:n, falhas:falhas};
+    }catch(e){
+      console.warn('[Scholaris] facturas do mês:', e&&e.message); return {erro:(e&&e.message)||String(e)};
+    }finally{ aCorrer=false; }
+  }
+  window.__ftEmitirMes=function(mes){ return emitirMes(Number(mes), true); };
+
+  /* Arranque: uma vez por sessão e por mês, quando a app já tem alunos e o ano em vista é o activo */
+  function tentar(){
+    try{
+      var hoje=new Date(), mes=hoje.getMonth()+1, ano=anoA();
+      if(!ano || hoje.getFullYear()!==ano || mes>MAXM) return;
+      if(anoV()!==ano || PAPEIS.indexOf(papel())<0) return;
+      if(typeof ALUNOS==='undefined'||!ALUNOS.length) return;
+      var chave=ano+'-'+String(mes).padStart(2,'0'); if(feitoNesta[chave]||aCorrer) return;
+      emitirMes(mes, false);
+    }catch(e){}
+  }
+  setTimeout(tentar, 25000); setInterval(tentar, 5*60000);
 })();
 </script>
 </body>
