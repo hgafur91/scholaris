@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.282</span>
+    <span class="logo-ver">v6.283</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -38619,6 +38619,7 @@ window.trimestreActual = function(d){
   // ── Totais reais até hoje ──
   function totaisReais(){
     var recReal=(typeof ALUNOS!=='undefined'?ALUNOS:[]).reduce(function(s,a){ return s+((a.propinas||[]).filter(function(p){return p.st==='pago';}).reduce(function(ss,p){return ss+(p.v||0);},0)); },0);
+    try{ if(typeof window.__receita==='function') recReal=window.__receita().total; }catch(e){}   /* v6.283: receita única */
     var despReal=(typeof DESPESAS_REG!=='undefined'&&Array.isArray(DESPESAS_REG))?DESPESAS_REG.reduce(function(s,d){return s+(d.valor||0);},0):0;
     return { recReal:recReal, despReal:despReal, resultado:recReal-despReal };
   }
