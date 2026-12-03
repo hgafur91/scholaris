@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.273</span>
+    <span class="logo-ver">v6.274</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -51029,7 +51029,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 }
 </style>
 <script>
-/* ═══ v6.272 — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
+/* ═══ v6.272 (cores e folhas por turma: v6.274) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
    Página «Exportar Relatórios» (Gestão Financeira › Relatórios), para gestor,
    director e gestor financeiro. Cinco relatórios, com filtros, pré-visualização
    e exportação em Excel (SheetJS, /vendor) e PDF (documento dentro da app):
@@ -51132,7 +51132,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     return {
       titulo:'Lista de devedores — propinas '+ano(),
       cab:['Nº','Aluno','Turma','Encarregado','Telefone','Meses em dívida','Nº meses','Propina (MT)','Multa (MT)','Total (MT)','Atraso (dias)','Escalão'],
-      num:[7,8,9],
+      num:[7,8,9], neg:[9],
       linhas:L.map(function(r){ return [r.num,r.nome,r.turma,r.enc||'—',r.tel||'—',r.meses,r.n,r.base,r.multa,r.total,r.dias,r.esc]; }),
       totais:['','TOTAL ('+L.length+' alunos)','','','','',L.reduce(function(s,r){ return s+r.n; },0),tot.b,tot.m,tot.t,'',''],
       resumo:[['Devedores',L.length],['Propina em dívida',n2(tot.b)+' MT'],['Multas',n2(tot.m)+' MT'],['Total em dívida',n2(tot.t)+' MT']]
@@ -51206,7 +51206,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     return {
       titulo:'Mapa de propinas — Turma '+tid+' — '+ano(),
       cab:['Nº','Aluno'].concat(MES3.slice(0,nm)).concat(['Em dívida (MT)']),
-      num:[nm+2], mapa:true,
+      num:[nm+2], neg:[nm+2], mapa:true,
       linhas:linhas,
       totais:['','Pagos por mês'].concat(pagos.map(function(x){ return x+'/'+L.length; })).concat([totD]),
       resumo:[['Turma',tid],['Alunos',L.length],['Total em dívida',n2(totD)+' MT']]
@@ -51249,7 +51249,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     return {
       titulo:'Cobrança mensal de propinas — '+ano(),
       cab:['Mês','Esperado (MT)','Cobrado (MT)','Em dívida (MT)','Multas (MT)','Por vencer (MT)','% cobrado do vencido','Recebido no mês (MT)'],
-      num:[1,2,3,4,5,7],
+      num:[1,2,3,4,5,7], neg:[3],
       linhas:linhas,
       totais:['TOTAL',T.esp,T.cob,T.div,T.mul,T.fut,pct(T.cob,vT),T.cx],
       resumo:[['Esperado no ano',n2(T.esp)+' MT'],['Cobrado',n2(T.cob)+' MT'],['Em dívida',n2(T.div)+' MT'],['Cobrado do vencido',pct(T.cob,vT)]],
@@ -51276,6 +51276,13 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     return p.join(' · ');
   }
 
+  /* ── cores: pago a verde, em dívida a vermelho, saldo em dívida a vermelho ── */
+  function corDe(v, ci, T){
+    if(T.mapa && ci>=2 && ci<T.cab.length-1){ return v==='Pago'?'ok':v==='Dívida'?'dv':v==='Isento'?'is':'fu'; }
+    if(typeof v==='number' && v>0 && (T.neg||[]).indexOf(ci)>=0) return 'neg';
+    return '';
+  }
+
   /* ── Excel ── */
   function sheetJS(){ return new Promise(function(ok,ko){ if(window.XLSX) return ok(); var s=document.createElement('script'); s.src='/vendor/xlsx-0.20.3.full.min.js'; s.onload=function(){ ok(); }; s.onerror=function(){ ko(new Error('Não foi possível carregar o módulo de Excel')); }; document.head.appendChild(s); }); }
   function folhaDe(T){
@@ -51287,21 +51294,79 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     (T.num||[]).forEach(function(ci){ for(var r=6;r<aoa.length;r++){ var c=ws[XLSX.utils.encode_cell({r:r,c:ci})]; if(c&&c.t==='n') c.z='#,##0.00'; } });
     return ws;
   }
+  /* Marca cada célula com uma chave de estilo: título, cabeçalho, pago, dívida, saldo, totais. */
+  function marcasDe(T, nLin){
+    var m={}, ref=function(r,c){ return XLSX.utils.encode_cell({r:r,c:c}); };
+    m[ref(1,0)]='tit';
+    T.cab.forEach(function(h,c){ m[ref(5,c)]='cab'; });
+    T.linhas.forEach(function(L,i){ L.forEach(function(v,c){ var k=corDe(v,c,T); if(k==='ok'||k==='dv'||k==='neg') m[ref(6+i,c)]=k; }); });
+    if(T.totais) T.totais.forEach(function(v,c){ m[ref(6+T.linhas.length,c)]=(typeof v==='number'&&v>0&&(T.neg||[]).indexOf(c)>=0)?'totneg':'tot'; });
+    return m;
+  }
+  var ESTILOS={ /* fonte: [negrito, cor, tamanho] · fundo */
+    tit:{f:[1,'FF0F172A',14]}, cab:{f:[1,'FFFFFFFF',11],p:'FF1E293B'},
+    ok:{f:[1,'FFFFFFFF',11],p:'FF16A34A'}, dv:{f:[1,'FFFFFFFF',11],p:'FFDC2626'},
+    neg:{f:[1,'FFB91C1C',11]}, tot:{f:[1,'FF0F172A',11],p:'FFE2E8F0'}, totneg:{f:[1,'FFB91C1C',11],p:'FFE2E8F0'}
+  };
+  function utf8(u8){ return new TextDecoder('utf-8').decode(u8); }
+  function bytes(str){ return new TextEncoder().encode(str); }
+  function comEstilos(wb, marcasPorFolha){
+    var z=XLSX.CFB.read(new Uint8Array(XLSX.write(wb,{type:'array',bookType:'xlsx'})),{type:'array'});
+    function idx(p){ return z.FullPaths.indexOf('Root Entry/'+p); }
+    function ler(p){ return utf8(z.FileIndex[idx(p)].content); }
+    function gravar(p,txt){ var b=bytes(txt), e=z.FileIndex[idx(p)]; e.content=b; e.size=b.length; }
+    var st=ler('xl/styles.xml');
+    var nF=+(/<fonts count="(\d+)"/.exec(st)[1]), nP=+(/<fills count="(\d+)"/.exec(st)[1]), nX=+(/<cellXfs count="(\d+)"/.exec(st)[1]);
+    var fontes='', fundos='', xfs='', mapa={}, k=0, p=0, x=0;
+    Object.keys(ESTILOS).forEach(function(nome){
+      var E=ESTILOS[nome], fid=nF+k++;
+      fontes+='<font>'+(E.f[0]?'<b/>':'')+'<sz val="'+E.f[2]+'"/><color rgb="'+E.f[1]+'"/><name val="Calibri"/><family val="2"/></font>';
+      var pid=0; if(E.p){ pid=nP+p++; fundos+='<fill><patternFill patternType="solid"><fgColor rgb="'+E.p+'"/><bgColor indexed="64"/></patternFill></fill>'; }
+      [0,4].forEach(function(fmt){ /* 0 = geral · 4 = #,##0.00 */
+        xfs+='<xf numFmtId="'+fmt+'" fontId="'+fid+'" fillId="'+pid+'" borderId="0" xfId="0" applyFont="1"'+(pid?' applyFill="1"':'')+(fmt?' applyNumberFormat="1"':'')+'/>';
+        mapa[nome+(fmt?'#':'')]=nX+x++;
+      });
+    });
+    st=st.replace(/<fonts count="\d+">([\s\S]*?)<\/fonts>/, function(_,c){ return '<fonts count="'+(nF+k)+'">'+c+fontes+'</fonts>'; })
+         .replace(/<fills count="\d+">([\s\S]*?)<\/fills>/, function(_,c){ return '<fills count="'+(nP+p)+'">'+c+fundos+'</fills>'; })
+         .replace(/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/, function(_,c){ return '<cellXfs count="'+(nX+x)+'">'+c+xfs+'</cellXfs>'; });
+    gravar('xl/styles.xml', st);
+    marcasPorFolha.forEach(function(M,i){
+      var p2='xl/worksheets/sheet'+(i+1)+'.xml'; if(idx(p2)<0) return;
+      var xml=ler(p2).replace(/<c r="([A-Z]+\d+)"( s="\d+")?([^>]*)>/g, function(all,ref,s0,resto){
+        var m=M[ref]; if(!m) return all;
+        var num=!/t="/.test(resto);   /* sem t="…" é número */
+        return '<c r="'+ref+'" s="'+mapa[m+(num?'#':'')]+'"'+resto+'>';
+      });
+      gravar(p2, xml);
+    });
+    return XLSX.CFB.write(z,{type:'array',fileType:'zip',compression:true});
+  }
+  function descarregar(dados, nome){
+    var blob=new Blob([dados],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nome;
+    document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  window.__relxXlsxTeste=function(TT){ var wb=XLSX.utils.book_new(), M=[]; TT.forEach(function(T,k){ XLSX.utils.book_append_sheet(wb, folhaDe(T), 'F'+(k+1)); M.push(marcasDe(T)); }); return comEstilos(wb, M); };
   window.__relxExcel=function(){
     var TT=tabelas(); if(!TT.length||!TT.some(function(x){ return x.linhas.length; })){ t('Não há dados para exportar com estes filtros'); return; }
     sheetJS().then(function(){
       var wb=XLSX.utils.book_new();
-      TT.forEach(function(T,k){ var nome=TT.length>1?String(T.titulo.replace(/^.*Turma\s+/,'').replace(/\s+—.*$/,'')):'Relatório'; XLSX.utils.book_append_sheet(wb, folhaDe(T), nome.replace(/[\\\/\?\*\[\]:]/g,'').slice(0,31)||('Folha '+(k+1))); });
+      var marcas=[];
+      TT.forEach(function(T,k){ var nome=TT.length>1?String(T.titulo.replace(/^.*Turma\s+/,'').replace(/\s+—.*$/,'')):'Relatório'; XLSX.utils.book_append_sheet(wb, folhaDe(T), nome.replace(/[\\\/\?\*\[\]:]/g,'').slice(0,31)||('Folha '+(k+1))); marcas.push(marcasDe(T)); });
       var rep=REPS.find(function(r){ return r.id===S.rep; });
-      XLSX.writeFile(wb, (rep?rep.t:'Relatorio').replace(/\s+/g,'_')+'_'+ano()+'_'+hojeISO()+'.xlsx');
+      var nomeF=(rep?rep.t:'Relatorio').replace(/\s+/g,'_')+'_'+ano()+'_'+hojeISO()+'.xlsx';
+      var dados=null; try{ dados=comEstilos(wb, marcas); }catch(e){ console.warn('[relatórios] Excel sem cores:', e&&e.message); }
+      if(dados) descarregar(dados, nomeF); else XLSX.writeFile(wb, nomeF);
       t('Excel exportado');
     }).catch(function(e){ t((e&&e.message)||'Erro ao exportar Excel'); });
   };
 
   /* ── PDF (documento dentro da app → Imprimir / Guardar PDF) ── */
   function celHTML(v, ci, T){
-    if(typeof v==='number' && (T.num||[]).indexOf(ci)>=0) return '<td class="v">'+n2(v)+'</td>';
-    if(T.mapa && ci>=2 && ci<T.cab.length-1){ var c=v==='Pago'?'ok':v==='Dívida'?'dv':v==='Isento'?'is':'fu'; return '<td class="m '+c+'">'+(v==='Pago'?'✓':v==='Dívida'?'✗':v==='Isento'?'I':'·')+'</td>'; }
+    var k=corDe(v,ci,T);
+    if(typeof v==='number' && (T.num||[]).indexOf(ci)>=0) return '<td class="v'+(k?(' '+k):'')+'">'+n2(v)+'</td>';
+    if(T.mapa && ci>=2 && ci<T.cab.length-1){ return '<td class="m '+k+'">'+(v==='Pago'?'✓':v==='Dívida'?'✗':v==='Isento'?'I':'·')+'</td>'; }
     return '<td>'+esc(v)+'</td>';
   }
   function blocoPDF(T){
@@ -51311,7 +51376,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +'<div class="res">'+T.resumo.map(function(r){ return '<div><span>'+esc(r[0])+'</span><b>'+esc(r[1])+'</b></div>'; }).join('')+'</div>'
       +'<table><thead><tr>'+T.cab.map(function(h,ci){ return '<th'+((T.num||[]).indexOf(ci)>=0?' class="v"':'')+'>'+esc(h)+'</th>'; }).join('')+'</tr></thead><tbody>'
       +T.linhas.map(function(r){ return '<tr>'+r.map(function(v,ci){ return celHTML(v,ci,T); }).join('')+'</tr>'; }).join('')
-      +'</tbody>'+(T.totais?('<tfoot><tr>'+T.totais.map(function(v,ci){ return (typeof v==='number'&&(T.num||[]).indexOf(ci)>=0)?'<td class="v">'+n2(v)+'</td>':'<td>'+esc(v)+'</td>'; }).join('')+'</tr></tfoot>'):'')
+      +'</tbody>'+(T.totais?('<tfoot><tr>'+T.totais.map(function(v,ci){ return (typeof v==='number'&&(T.num||[]).indexOf(ci)>=0)?'<td class="v'+(corDe(v,ci,{neg:T.neg,cab:T.cab})?' neg':'')+'">'+n2(v)+'</td>':'<td>'+esc(v)+'</td>'; }).join('')+'</tr></tfoot>'):'')
       +'</table>'+(T.mapa?'<div class="leg">✓ pago · ✗ em dívida · · por vencer · I isento</div>':'')
       +(T.nota?('<div class="leg">'+esc(T.nota)+'</div>'):'')+'</section>';
   }
@@ -51325,9 +51390,10 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +'table{width:100%;border-collapse:collapse;font-size:10px}th{background:#1e293b;color:#fff;text-align:left;padding:5px 5px;font-size:9px;text-transform:uppercase;letter-spacing:.03em}'
       +'td{border-bottom:1px solid #e2e8f0;padding:4px 5px;vertical-align:top}tbody tr:nth-child(even) td{background:#f8fafc}.v{text-align:right;white-space:nowrap}'
       +'tfoot td{font-weight:700;border-top:2px solid #1e293b;background:#eef2f7}'
-      +'td.m{text-align:center;font-weight:700}td.ok{color:#15803d}td.dv{color:#b91c1c;background:#fef2f2!important}td.is{color:#1d4ed8}td.fu{color:#94a3b8}'
-      +'.leg{font-size:9.5px;color:#475569;margin-top:6px}.pg+.pg{break-before:page;page-break-before:always;margin-top:24px}'
-      +'@media print{.barra{display:none}body{padding:0}@page{size:A4 '+(largo?'landscape':'portrait')+';margin:10mm}thead{display:table-header-group}tr{break-inside:avoid}}</style>';
+      +'td.m{text-align:center;font-weight:700}td.ok{color:#fff;background:#16a34a!important;border:1px solid #fff}td.dv{color:#fff;background:#dc2626!important;border:1px solid #fff}td.is{color:#1d4ed8}td.fu{color:#94a3b8}td.neg{color:#b91c1c;font-weight:700}'
+      +'.leg{font-size:9.5px;color:#475569;margin-top:6px}.pg+.pg{break-before:page;page-break-before:always}'
+      +'@media screen{body{background:#e5e7eb}.pg{background:#fff;padding:14mm 12mm;margin:0 auto 18px;max-width:'+(largo?'297mm':'210mm')+';box-shadow:0 3px 14px rgba(0,0,0,.15)}}'
+      +'@media print{.barra{display:none}body{padding:0;background:#fff}@page{size:A4 '+(largo?'landscape':'portrait')+';margin:10mm}thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}}</style>';
     var titulo=TT.length>1?(REPS.find(function(r){ return r.id===S.rep; }).t+' — '+ano()):TT[0].titulo;
     var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+esc(titulo)+'</title>'+css+'</head><body>'
       +TT.map(blocoPDF).join('')+'</body></html>';
@@ -51367,13 +51433,18 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       return dat('dia',f.dia||hojeISO(),'Dia')+sel('pessoa',[['','Todas as pessoas']].concat(Object.keys(ps).map(function(k){ return [k,k]; })),f.pessoa,'Registado por'); }
     return '<div style="font-size:12px;color:var(--t2);align-self:center">Ano lectivo '+ano()+' — sem filtros.</div>';
   }
+  var COR_ECRA={ ok:'background:#16a34a;color:#fff;font-weight:700;text-align:center;border:2px solid var(--card);',
+    dv:'background:#dc2626;color:#fff;font-weight:700;text-align:center;border:2px solid var(--card);',
+    neg:'color:#ef4444;font-weight:800;', fu:'color:var(--t3);text-align:center;', is:'color:#3b82f6;text-align:center;' };
   function previaHTML(TT){
     if(!TT.length||!TT.some(function(x){ return x.linhas.length; })) return '<div class="ib-box ib-am" style="margin-top:12px"><i class="ti ti-info-circle"></i> Não há dados com estes filtros.</div>';
     var T=TT[0], MAX=40, h='';
     h+='<div style="display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px">'+T.resumo.map(function(r){ return '<div style="border:1px solid var(--b);border-radius:10px;padding:7px 12px;background:var(--card)"><div style="font-size:10.5px;color:var(--t2)">'+esc(r[0])+'</div><div style="font-weight:800;font-size:14px">'+esc(r[1])+'</div></div>'; }).join('')+'</div>';
     if(TT.length>1) h+='<div style="font-size:12px;color:var(--t2);margin-bottom:8px">'+TT.length+' turmas — no Excel cada turma vai numa folha, no PDF cada turma numa página. Pré-visualização da primeira:</div>';
     h+='<div style="overflow:auto;border:1px solid var(--b);border-radius:12px"><table class="tbl" style="width:100%;font-size:12px"><thead><tr>'+T.cab.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('')+'</tr></thead><tbody>'
-      +T.linhas.slice(0,MAX).map(function(r){ return '<tr>'+r.map(function(v,ci){ return '<td'+((T.num||[]).indexOf(ci)>=0?' style="text-align:right;white-space:nowrap"':'')+'>'+esc(typeof v==='number'&&(T.num||[]).indexOf(ci)>=0?n2(v):v)+'</td>'; }).join('')+'</tr>'; }).join('')
+      +T.linhas.slice(0,MAX).map(function(r){ return '<tr>'+r.map(function(v,ci){
+          var k=corDe(v,ci,T), st=((T.num||[]).indexOf(ci)>=0?'text-align:right;white-space:nowrap;':'')+(COR_ECRA[k]||'');
+          return '<td'+(st?(' style="'+st+'"'):'')+'>'+esc(typeof v==='number'&&(T.num||[]).indexOf(ci)>=0?n2(v):v)+'</td>'; }).join('')+'</tr>'; }).join('')
       +'</tbody></table></div>';
     if(T.linhas.length>MAX) h+='<div style="font-size:12px;color:var(--t2);margin-top:6px">A mostrar '+MAX+' de '+T.linhas.length+' linhas. O Excel e o PDF levam todas.</div>';
     return h;
