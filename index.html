@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.283</span>
+    <span class="logo-ver">v6.284</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -32737,8 +32737,7 @@ window.renderBalanceteRange=function(mIni,mFim){
       {id:'fg-balancete', lbl:'Balancete', ic:'ti-file-invoice', go:'pagamentos', tab:'balancete'},
       {id:'fg-fluxo', lbl:'Fluxo de Caixa', ic:'ti-trending-up', go:'fluxo-caixa'},
       {id:'fg-orc', lbl:'Orçamento vs Real', ic:'ti-target', go:'orcamento'},
-      {id:'fg-prev', lbl:'Previsão de Receita', ic:'ti-telescope', go:'previsao-receita'},
-      {id:'fg-faltasprof', lbl:'Assiduidade Professores', ic:'ti-clipboard-list', go:'relat-faltas-prof'}
+      {id:'fg-prev', lbl:'Previsão de Receita', ic:'ti-telescope', go:'previsao-receita'}
     ]}
   ];
   /* v6.211 — o secretário regista receitas e despesas e faz cobrança: sem relatórios,
@@ -32761,7 +32760,7 @@ window.renderBalanceteRange=function(mIni,mFim){
   ];
   function papelActual(){ try{ return curRole; }catch(e){ return ''; } }
   function gruposDoPapel(){ return papelActual()==='secretario' ? GRUPOS_SECRETARIO : GRUPOS; }
-  var ESCONDER=['si-pagamentos','si-renovacoes','si-propinas','si-emolumentos','si-despesas','si-despesas-cat','si-folha-salarios','si-dividas','si-multas','si-fluxo-caixa','si-orcamento','si-previsao-receita','si-relatorio-fin','si-relatorio-actividades','si-balancete','si-bolsas-v39','si-relat-faltas-prof','v26-mae-despesas'];
+  var ESCONDER=['si-pagamentos','si-renovacoes','si-propinas','si-emolumentos','si-despesas','si-despesas-cat','si-folha-salarios','si-dividas','si-multas','si-fluxo-caixa','si-orcamento','si-previsao-receita','si-relatorio-fin','si-relatorio-actividades','si-balancete','si-bolsas-v39','v26-mae-despesas'];
   var LEGADO=['v11-mae-entradas','si-mae-entradas','si-mae-despesas','si-mae-receitas','si-mae-cobranca','si-mae-relatorios'];
   function irGo(id){ return function(){ try{ if(typeof window.go==='function') window.go(id); }catch(e){} }; }
   function buildGrupo(g){
@@ -32810,7 +32809,7 @@ window.renderBalanceteRange=function(mIni,mFim){
     }
   }catch(e){}
   try{
-    var FLOAT=['si-balancete','v26-mae-despesas','si-bolsas-v39','si-relat-faltas-prof'];
+    var FLOAT=['si-balancete','v26-mae-despesas','si-bolsas-v39'];
     var mo=new MutationObserver(function(){
       if(!$(SECID)) return;
       var need=!$('fg-receitas');
@@ -38540,6 +38539,7 @@ window.trimestreActual = function(d){
       var sb = document.getElementById('sb-content');
       if(!sb) return;
       if(document.getElementById('si-relat-faltas-prof')) return;
+      return; /* v6.284: a Assiduidade Professores está agora no menu Gestão RH */
       // encontrar o botão da Folha de Salários para inserir a seguir
       var folha = document.getElementById('si-folha-salarios');
       var btn = document.createElement('button');
@@ -52121,6 +52121,27 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var n=function(tipo){ if(tipo==='fluxo'){ window.__fluxoExcel(); return; } return orig.apply(this, arguments); };
     n.__rcUnica=true; n.__relx=orig.__relx; window.exportarRelatorioFinanceiro=n;
   })();
+})();
+</script>
+
+<script>
+/* ═══ v6.284 — ASSIDUIDADE NO RH ═══════════════════════════════════════════
+   O relatório «Assiduidade Professores» é de pessoal, não de finanças:
+   sai dos Relatórios financeiros e passa para Gestão RH (gestor e director). */
+(function(){
+  if(window.__assidRH) return; window.__assidRH=true;
+  try{
+    var ITEM={i:'ti-clipboard-list',l:'Assiduidade Professores',id:'relat-faltas-prof'};
+    ['gestor','director'].forEach(function(r){
+      (ROLES[r]&&ROLES[r].sidebar||[]).forEach(function(sec){
+        var L=sec.sub||sec.flat;
+        if(!L || !L.some(function(x){ return x.id==='staff'; }) || L.some(function(x){ return x.id===ITEM.id; })) return;
+        var ip=L.findIndex(function(x){ return x.id==='ponto'; });
+        if(ip<0) ip=L.findIndex(function(x){ return x.id==='staff'; });
+        L.splice(ip+1, 0, ITEM);
+      });
+    });
+  }catch(e){ console.warn('[Scholaris] assiduidade/RH:', e&&e.message); }
 })();
 </script>
 </body>
