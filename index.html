@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.284</span>
+    <span class="logo-ver">v6.285</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -1580,7 +1580,7 @@ window.__escA = function (s) {
 <div class="view" id="v-fin-dashboard"><div class="ph"><div><div class="ph-title">Dashboard Financeiro</div><div class="ph-sub">Visão consolidada · Ano Lectivo 2026</div></div><div class="ph-right"><button class="btn btn-g btn-sm" onclick="exportarMapaFinanceiro()"><i class="ti ti-download"></i> Exportar</button></div></div><div id="fin-dashboard-c"></div></div>
 <div class="view" id="v-audit-trail"><div class="ph"><div><div class="ph-title">Registo de Auditoria</div></div><div class="ph-right"><button class="btn btn-g btn-sm" onclick="exportarAuditTrail()"><i class="ti ti-download"></i> CSV</button></div></div><div id="audit-trail-c"></div></div>
 <div class="view" id="v-aging-report"><div class="ph"><div><div class="ph-title">Antiguidade de Saldos</div></div></div><div id="aging-report-c"></div></div>
-<div class="view" id="v-reconciliacao"><div class="ph"><div><div class="ph-title">Reconciliação Bancária</div></div><div class="ph-right"><button class="btn btn-p btn-sm" onclick="openM('m-upload-extracto')"><i class="ti ti-upload"></i> Upload Extracto</button><button class="btn btn-g btn-sm" onclick="openM('m-confirmar-manual')"><i class="ti ti-check"></i> Confirmar Manual</button></div></div><div id="reconciliacao-c"></div></div>
+<div class="view" id="v-reconciliacao"><div class="ph"><div><div class="ph-title">Reconciliação Bancária</div></div><div class="ph-right"><button class="btn btn-g btn-sm" onclick="openM('m-confirmar-manual')"><i class="ti ti-check"></i> Confirmar Manual</button></div></div><div id="reconciliacao-c"></div></div>
 
 <div class="view" id="v-ciclo-visao"><div class="ph"><div><div class="ph-title" id="ciclo-visao-title">O Meu Ciclo</div><div class="ph-sub" id="ciclo-visao-sub">Visão geral</div></div></div><div id="ciclo-visao-c"></div></div>
 <div class="view" id="v-ciclo-turmas"><div class="ph"><div><div class="ph-title">Turmas do Meu Ciclo</div><div class="ph-sub" id="ciclo-turmas-sub">Turmas sob sua supervisão</div></div></div><div id="ciclo-turmas-c"></div></div>
@@ -32247,10 +32247,12 @@ window.loadDespesasFirestore=async function(){
     if(typeof DESPESAS_REG==='undefined') window.DESPESAS_REG=[];
     var have={}; DESPESAS_REG.forEach(function(d){ have[d.id]=true; });
     var _from=0, _step=1000;   // v6.98: paginar (o load antigo cortava silenciosamente acima de 1000 despesas)
+    var _anoV=''; try{ _anoV=String(window.__anoVista?window.__anoVista():''); }catch(e){}   /* v6.285: só o ano lectivo em vista */
+    var _foraAno=function(r){ if(!_anoV) return false; var y=r.data_desp?String(r.data_desp).slice(0,4):(r.ano?String(r.ano):''); return !!y && y!==_anoV; };
     while(true){
       var res=await window._supabase.from('despesas').select('*').eq('escola_id', window._escolaId).range(_from,_from+_step-1);
       var rows=(res && res.data)||[]; if(!rows.length) break;
-      rows.forEach(function(r){ if(!have[r.desp_id]){ have[r.desp_id]=true; DESPESAS_REG.push({id:r.desp_id, data:r.data_desp, mes:((r.mes==null||r.mes==='')?null:(parseInt(r.mes,10)||null)), categoria:r.categoria, descricao:r.descricao, valor:r.valor, ref:r.ref}); } });  // v6.95: mes SEMPRE número
+      rows.forEach(function(r){ if(_foraAno(r)) return; if(!have[r.desp_id]){ have[r.desp_id]=true; DESPESAS_REG.push({id:r.desp_id, data:r.data_desp, mes:((r.mes==null||r.mes==='')?null:(parseInt(r.mes,10)||null)), categoria:r.categoria, descricao:r.descricao, valor:r.valor, ref:r.ref}); } });  // v6.95: mes SEMPRE número
       if(rows.length<_step) break; _from+=_step;
     }
     // v6.98: as despesas carregam ASYNC — re-renderizar a vista actual para os cartões
@@ -34692,11 +34694,17 @@ window.__finV30=true;})();
   // Guardar a linha de salários da folha (apaga a antiga e insere — evita duplicados)
   window.__salvarDespesaFolha=async function(rec){
     try{ if(window._supabase && window._escolaId && window._escolaId!=='escola_demo'){
-      await window._supabase.from('despesas').delete().eq('escola_id',window._escolaId).eq('desp_id',rec.id);
-      await window._supabase.from('despesas').insert({escola_id:window._escolaId,desp_id:rec.id,data_desp:rec.data,mes:rec.mes||null,categoria:rec.categoria,descricao:rec.descricao||'',valor:rec.valor||0,ref:rec.ref||'',registado_em:rec.registadoEm||new Date().toISOString()});
-    } }catch(e){ console.warn('salvarDespesaFolha', e&&e.message); }
+      /* v6.285: actualiza a linha existente; só insere se não houver — nunca apaga primeiro */
+      var _lin={data_desp:rec.data,mes:rec.mes||null,categoria:rec.categoria,descricao:rec.descricao||'',valor:rec.valor||0,ref:rec.ref||''};
+      var _u=await window._supabase.from('despesas').update(_lin).eq('escola_id',window._escolaId).eq('desp_id',rec.id).select('id');
+      if(_u&&_u.error) throw new Error(_u.error.message);
+      if(!_u||!_u.data||!_u.data.length){
+        var _i=await window._supabase.from('despesas').insert(Object.assign({escola_id:window._escolaId,desp_id:rec.id,registado_em:rec.registadoEm||new Date().toISOString()},_lin));
+        if(_i&&_i.error) throw new Error(_i.error.message);
+      }
+    } }catch(e){ console.warn('salvarDespesaFolha', e&&e.message); if(typeof toast==='function') toast('A despesa de salários não ficou gravada: '+(e&&e.message)+' — aprove a folha de novo.'); }
   };
-  window.__delDespesaFolhaDB=function(id){ try{ if(window._supabase && window._escolaId && window._escolaId!=='escola_demo'){ window._supabase.from('despesas').delete().eq('escola_id',window._escolaId).eq('desp_id',id).then(function(){},function(){}); } }catch(e){} };
+  window.__delDespesaFolhaDB=function(id){ try{ if(window._supabase && window._escolaId && window._escolaId!=='escola_demo'){ window._supabase.from('despesas').delete().eq('escola_id',window._escolaId).eq('desp_id',id).then(function(r){ if(r&&r.error&&typeof toast==='function') toast('A despesa não foi apagada no servidor: '+r.error.message); }, function(e){ if(typeof toast==='function') toast('A despesa não foi apagada no servidor (sem ligação). Recarregue.'); }); } }catch(e){} };   /* v6.285: sem erros engolidos */
   // Reabrir uma folha fechada (gestor/director) — volta a rascunho e sai do balancete
   window.__reabrirFolha=function(m){
     /* v6.252: reabrir é só da direcção (o servidor também o impõe) */
@@ -42427,10 +42435,15 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var fortes=[], sugest=[], pagsSem=[];
     pags.forEach(function(p){
       var r=normRef(p.ref), r2=r.replace(/^0+/,'');
-      var hit=null;
-      if(r.length>=4){ hit=mvs.find(function(m){ return !m.usado && (m.txt.indexOf(r)>=0 || (r2.length>=4 && m.txt.indexOf(r2)>=0)); }); }
-      if(hit){ hit.usado=true; fortes.push({p:p,m:hit}); return; }
-      var v=Math.round((p.valorTotal||0)*100)/100;
+      var hit=null, v=Math.round((p.valorTotal||0)*100)/100;
+      /* v6.285: só é «correspondido» com a referência E o mesmo valor; referência com valor diferente vai para «Prováveis» (confirmar à mão) */
+      var temRef=function(m){ return m.txt.indexOf(r)>=0 || (r2.length>=4 && m.txt.indexOf(r2)>=0); };
+      if(r.length>=4){
+        hit=mvs.find(function(m){ return !m.usado && temRef(m) && m.valores.indexOf(v)>=0; });
+        if(hit){ hit.usado=true; fortes.push({p:p,m:hit}); return; }
+        hit=mvs.find(function(m){ return !m.usado && temRef(m); });
+        if(hit){ hit.usado=true; sugest.push({p:p,m:hit,difValor:true}); return; }
+      }
       hit=mvs.find(function(m){ return !m.usado && m.valores.indexOf(v)>=0 && (!m.data||diffDias(m.data,p.data)<=3); });
       if(hit){ hit.usado=true; sugest.push({p:p,m:hit}); return; }
       pagsSem.push(p);
@@ -42554,8 +42567,8 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       if(fortesPorConf) h+='<div style="margin-bottom:14px"><button class="btn btn-g" style="background:var(--g);color:#fff" onclick="window.__extConfirmarTodos()"><i class="ti ti-checks"></i> Confirmar os '+fortesPorConf+' correspondidos por confirmar</button></div>';
       if(R.fortes.length){ h+='<div class="card" style="margin-bottom:14px;border-left:4px solid var(--g)"><div class="ch"><span class="ct" style="color:var(--g)">Correspondidos no extracto</span></div><div class="tw"><table><thead><tr><th>Data</th><th>Aluno</th><th>Referência</th><th>Canal</th><th style="text-align:right">Valor</th><th>Recibo</th><th>Linha do extracto</th></tr></thead><tbody>'
         +R.fortes.map(function(x){ return linhaPag(x.p,'<td style="font-size:10px;color:var(--t3);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.m.raw.slice(0,80))+'</td>'); }).join('')+'</tbody></table></div></div>'; }
-      if(R.sugest.length){ h+='<div class="card" style="margin-bottom:14px;border-left:4px solid var(--am)"><div class="ch"><span class="ct" style="color:var(--am)">Prováveis — mesmo valor e data próxima (verifique e confirme à mão)</span></div><div class="tw"><table><thead><tr><th>Data</th><th>Aluno</th><th>Referência</th><th>Canal</th><th style="text-align:right">Valor</th><th>Recibo</th><th>Linha do extracto</th></tr></thead><tbody>'
-        +R.sugest.map(function(x){ return linhaPag(x.p,'<td style="font-size:10px;color:var(--t3);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.m.raw.slice(0,80))+'</td>'); }).join('')+'</tbody></table></div></div>'; }
+      if(R.sugest.length){ h+='<div class="card" style="margin-bottom:14px;border-left:4px solid var(--am)"><div class="ch"><span class="ct" style="color:var(--am)">Prováveis — mesmo valor e data próxima, ou referência com valor diferente (verifique e confirme à mão)</span></div><div class="tw"><table><thead><tr><th>Data</th><th>Aluno</th><th>Referência</th><th>Canal</th><th style="text-align:right">Valor</th><th>Recibo</th><th>Linha do extracto</th></tr></thead><tbody>'
+        +R.sugest.map(function(x){ return linhaPag(x.p,'<td style="font-size:10px;color:var(--t3);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(x.difValor?'<b style="color:var(--re)">⚠ valor diferente</b> · ':'')+esc(x.m.raw.slice(0,80))+'</td>'); }).join('')+'</tbody></table></div></div>'; }
       if(R.pagsSem.length){ h+='<div class="card" style="margin-bottom:14px;border-left:4px solid var(--r)"><div class="ch"><span class="ct" style="color:var(--r)">Registados no sistema SEM correspondência no extracto</span></div><div class="tw"><table><thead><tr><th>Data</th><th>Aluno</th><th>Referência</th><th>Canal</th><th style="text-align:right">Valor</th><th>Recibo</th></tr></thead><tbody>'
         +R.pagsSem.map(function(p){ return linhaPag(p,''); }).join('')+'</tbody></table></div></div>'; }
       if(R.movsSem.length){ h+='<div class="card" style="margin-bottom:14px;border-left:4px solid var(--r)"><div class="ch"><span class="ct" style="color:var(--r)">Movimentos do banco SEM registo no sistema ('+R.movsSem.length+')</span></div><div class="tw"><table><thead><tr><th>Data</th><th style="text-align:right">Valor(es)</th><th>Linha</th></tr></thead><tbody>'
@@ -43504,7 +43517,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var d=window.CAIXA_REG.find(function(x){ return x.id===id; }); if(!d) return;
     if(!confirm('Apagar o gasto "'+(d.descricao||'')+'" ('+fmt(d.valor)+' MZM)?')) return;
     window.CAIXA_REG=window.CAIXA_REG.filter(function(x){ return x.id!==id; });
-    try{ if(window._supabase && window._escolaId && window._escolaId!=='escola_demo'){ window._supabase.from('despesas').delete().eq('escola_id',window._escolaId).eq('desp_id',id).then(function(){},function(){}); } }catch(e){}
+    /* v6.285: se o servidor recusar, o gasto volta à lista e aparece o aviso */
+    var _repor=function(msg){ if(!window.CAIXA_REG.some(function(x){ return x.id===id; })) window.CAIXA_REG.push(d); try{ window.__renderCaixa(); }catch(e){} if(typeof toast==='function') toast('O gasto não foi apagado: '+msg); };
+    try{ if(window._supabase && window._escolaId && window._escolaId!=='escola_demo'){ window._supabase.from('despesas').delete().eq('escola_id',window._escolaId).eq('desp_id',id).then(function(r){ if(r&&r.error) _repor(r.error.message); }, function(){ _repor('sem ligação ao servidor'); }); } }catch(e){}
     window.__renderCaixa();
   };
 
@@ -45200,11 +45215,13 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     if(!ligado() && escolaId()!=='escola_demo') throw new Error('Sem ligação ao servidor');
     return serial(async function(){
       if(pag.reciboNum && /^RC /.test(pag.reciboNum)) return pag.reciboNum;
-      var num=await proximo('RC', anoDe(pag.data));
+      /* v6.285: se a gravação falhar, o nº fica reservado para a próxima tentativa (sem buraco) e o recibo NÃO sai */
+      var num=pag._rcPendente||await proximo('RC', anoDe(pag.data));
       var ok=false, erro=null;
       for(var t=0;t<3&&!ok;t++){ try{ await gravarRecibo(pag,num); ok=true; }catch(e){ erro=e; } }
+      if(!ok){ pag._rcPendente=num; throw new Error('o recibo '+num+' não ficou gravado ('+((erro&&erro.message)||'sem ligação')+'). Não foi emitido — tente de novo.'); }
+      delete pag._rcPendente;
       pag.reciboNum=num;
-      if(!ok) console.warn('[Scholaris] nº '+num+' atribuído mas não gravado:', erro&&erro.message);
       try{ liquidarFacturasDe(pag); }catch(e){}
       return num;
     });
@@ -52142,6 +52159,19 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       });
     });
   }catch(e){ console.warn('[Scholaris] assiduidade/RH:', e&&e.message); }
+})();
+</script>
+
+<script>
+/* ═══ v6.285 — EXTRACTO ANTIGO DESLIGADO ═══════════════════════════════════
+   O «Upload Extracto» antigo confirmava um pagamento se o nº do aluno aparecesse
+   em qualquer parte do ficheiro, sem olhar ao valor. Fica desligado: usa-se a
+   Reconciliação nova, que exige referência e valor iguais. */
+(function(){
+  window.processarExtracto=function(){
+    try{ if(typeof closeM==='function') closeM('m-upload-extracto'); }catch(e){}
+    if(typeof toast==='function') toast('Esta função foi desligada. Use a Reconciliação Bancária (exige referência e valor iguais).');
+  };
 })();
 </script>
 </body>
