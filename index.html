@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.277</span>
+    <span class="logo-ver">v6.278</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -51029,7 +51029,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 }
 </style>
 <script>
-/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276; substituídas: v6.277) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
+/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276; substituídas: v6.277; total sem anuladas: v6.278) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
    Página «Exportar Relatórios» (Gestão Financeira › Relatórios), para gestor,
    director e gestor financeiro. Nove relatórios, com filtros, pré-visualização
    e exportação em Excel (SheetJS, /vendor) e PDF (documento dentro da app):
@@ -51452,15 +51452,18 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var C={Liquidada:[0,0],'Por liquidar':[0,0],Anulada:[0,0],'Substituída':[0,0]};
     todas.forEach(function(x){ var k=estFact(x.estado); C[k][0]++; C[k][1]+=Number(x.valor_total)||0; });
     var L=todas.filter(function(x){ return !f.estado || estFact(x.estado)===f.estado; });
-    var tot=[0,0,0];
-    var linhas=L.map(function(x){ var b=Number(x.valor_base)||0, m=Number(x.valor_multa)||0, v=Number(x.valor_total)||0; tot[0]+=b; tot[1]+=m; tot[2]+=v;
+    var tot=[0,0,0], nTot=0;
+    /* Sem filtro de estado, o total não soma anuladas nem substituídas (já não são para cobrar). */
+    var conta=function(x){ var e=estFact(x.estado); return !!f.estado || (e!=='Anulada' && e!=='Substituída'); };
+    var linhas=L.map(function(x){ var b=Number(x.valor_base)||0, m=Number(x.valor_multa)||0, v=Number(x.valor_total)||0;
+      if(conta(x)){ tot[0]+=b; tot[1]+=m; tot[2]+=v; nTot++; }
       return [x.numero||'—', dmy(x.emitida_em), x.aluno_num||'', x.aluno_nome||'', x.turma_id||'', MES[(Number(x.mes)||1)-1]||'', b, m, v, estFact(x.estado), (x.emitida_por&&(D.nomes||{})[x.emitida_por])||(x.emitida_por?'Utilizador removido':'—')]; });
     var nV=C.Liquidada[0]+C['Por liquidar'][0];
     return {
       titulo:titulo, cab:cab, num:[6,7,8],
       cores:{9:{'Liquidada':'ok','Por liquidar':'dv','Anulada':'fu','Substituída':'fu'}},
       linhas:linhas,
-      totais:['','','','TOTAL ('+L.length+' facturas)','','',tot[0],tot[1],tot[2],'',''],
+      totais:['','','','TOTAL ('+nTot+' facturas'+(nTot<L.length?', sem anuladas nem substituídas':'')+')','','',tot[0],tot[1],tot[2],'',''],
       resumo:[['Emitidas (sem anuladas nem substituídas)',nV+' · '+n2(C.Liquidada[1]+C['Por liquidar'][1])+' MT'],['Liquidadas',C.Liquidada[0]+' · '+n2(C.Liquidada[1])+' MT'],
         ['Por liquidar',C['Por liquidar'][0]+' · '+n2(C['Por liquidar'][1])+' MT'],['Anuladas',C.Anulada[0]],['Substituídas',C['Substituída'][0]],['% liquidadas',pct(C.Liquidada[0],nV)]]
     };
