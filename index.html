@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.276</span>
+    <span class="logo-ver">v6.277</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -51029,7 +51029,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 }
 </style>
 <script>
-/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
+/* ═══ v6.272 (cores: v6.274; mais 4 relatórios: v6.275; emitida por com nome: v6.276; substituídas: v6.277) — RELATÓRIOS PARA EXPORTAR (Excel e PDF) ══════════════════════
    Página «Exportar Relatórios» (Gestão Financeira › Relatórios), para gestor,
    director e gestor financeiro. Nove relatórios, com filtros, pré-visualização
    e exportação em Excel (SheetJS, /vendor) e PDF (documento dentro da app):
@@ -51440,7 +51440,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
         });
     });
   }
-  function estFact(e){ return e==='liquidada'?'Liquidada':e==='anulada'?'Anulada':'Por liquidar'; }
+  function estFact(e){ return e==='liquidada'?'Liquidada':e==='anulada'?'Anulada':e==='substituida'?'Substituída':'Por liquidar'; }
   function tabFacturas(f){
     var cab=['Factura','Emitida em','Nº','Aluno','Turma','Mês','Propina (MT)','Multa (MT)','Total (MT)','Estado','Emitida por'];
     var titulo='Facturas emitidas vs liquidadas — '+ano();
@@ -51449,7 +51449,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(D===null) return semBase(titulo,cab,'Sem ligação à base de dados.');
     if(D.erro) return semBase(titulo,cab,'Não foi possível carregar: '+D.erro);
     var todas=D.lista.filter(function(x){ return Number(x.ano)===ano() && (!f.turma||x.turma_id===f.turma); });
-    var C={Liquidada:[0,0],'Por liquidar':[0,0],Anulada:[0,0]};
+    var C={Liquidada:[0,0],'Por liquidar':[0,0],Anulada:[0,0],'Substituída':[0,0]};
     todas.forEach(function(x){ var k=estFact(x.estado); C[k][0]++; C[k][1]+=Number(x.valor_total)||0; });
     var L=todas.filter(function(x){ return !f.estado || estFact(x.estado)===f.estado; });
     var tot=[0,0,0];
@@ -51458,11 +51458,11 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var nV=C.Liquidada[0]+C['Por liquidar'][0];
     return {
       titulo:titulo, cab:cab, num:[6,7,8],
-      cores:{9:{'Liquidada':'ok','Por liquidar':'dv','Anulada':'fu'}},
+      cores:{9:{'Liquidada':'ok','Por liquidar':'dv','Anulada':'fu','Substituída':'fu'}},
       linhas:linhas,
       totais:['','','','TOTAL ('+L.length+' facturas)','','',tot[0],tot[1],tot[2],'',''],
-      resumo:[['Emitidas (sem anuladas)',nV+' · '+n2(C.Liquidada[1]+C['Por liquidar'][1])+' MT'],['Liquidadas',C.Liquidada[0]+' · '+n2(C.Liquidada[1])+' MT'],
-        ['Por liquidar',C['Por liquidar'][0]+' · '+n2(C['Por liquidar'][1])+' MT'],['Anuladas',C.Anulada[0]],['% liquidadas',pct(C.Liquidada[0],nV)]]
+      resumo:[['Emitidas (sem anuladas nem substituídas)',nV+' · '+n2(C.Liquidada[1]+C['Por liquidar'][1])+' MT'],['Liquidadas',C.Liquidada[0]+' · '+n2(C.Liquidada[1])+' MT'],
+        ['Por liquidar',C['Por liquidar'][0]+' · '+n2(C['Por liquidar'][1])+' MT'],['Anuladas',C.Anulada[0]],['Substituídas',C['Substituída'][0]],['% liquidadas',pct(C.Liquidada[0],nV)]]
     };
   }
 
@@ -51650,7 +51650,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(S.rep==='bolsas') return sel('tipo',[['','Todos os benefícios'],['bolsa','Só bolsas'],['isencao','Só isenções'],['desconto','Só descontos no pagamento']],f.tipo,'Benefício')+sel('turma',T,f.turma,'Turma');
     if(S.rep==='renovacoes') return sel('sit',[['','Todas as situações'],['renovado','Renovaram'],['falta','Por renovar'],['novo','Novos alunos'],['naovolta','Não voltam'],['conclui','Concluem'],['porpagar','Taxa por pagar ou confirmar']],f.sit,'Situação')+sel('turma',T,f.turma,'Turma de hoje')
       +'<button class="btn btn-g btn-sm" style="align-self:flex-end" onclick="window.__relxRecarregar(1)"><i class="ti ti-refresh"></i> Actualizar</button>';
-    if(S.rep==='facturas') return sel('estado',[['','Todos os estados'],['Por liquidar','Por liquidar'],['Liquidada','Liquidadas'],['Anulada','Anuladas']],f.estado,'Estado')+sel('turma',T,f.turma,'Turma')
+    if(S.rep==='facturas') return sel('estado',[['','Todos os estados'],['Por liquidar','Por liquidar'],['Liquidada','Liquidadas'],['Anulada','Anuladas'],['Substituída','Substituídas']],f.estado,'Estado')+sel('turma',T,f.turma,'Turma')
       +'<button class="btn btn-g btn-sm" style="align-self:flex-end" onclick="window.__relxRecarregar(2)"><i class="ti ti-refresh"></i> Actualizar</button>';
     if(S.rep==='caixa'){ var ps={}; pags().forEach(function(p){ if(String(p.data||'').slice(0,10)===(f.dia||hojeISO())) ps[p.registadoPor||'—']=1; });
       return dat('dia',f.dia||hojeISO(),'Dia')+sel('pessoa',[['','Todas as pessoas']].concat(Object.keys(ps).map(function(k){ return [k,k]; })),f.pessoa,'Registado por'); }
