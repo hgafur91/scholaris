@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.278</span>
+    <span class="logo-ver">v6.279</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45267,7 +45267,19 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   }
   window.__ftNumeroExistente=function(a, mes1, comMulta){ var f=ftExistente(a,mes1,comMulta); return f?f.numero:''; };
 
-  async function obterFactura(a, mes1, comMulta, base, multa){
+  /* v6.279 — uma factura por aluno e mês, mesmo com pedidos ao mesmo tempo (duplo clique,
+     mudar o mês na janela): o segundo pedido espera pelo primeiro e recebe a mesma factura.
+     Na base, o índice único facturas_um_mes_activa impede a segunda; se mesmo assim chegar
+     lá (outro computador), recarrega e devolve a que ficou gravada. */
+  var _ftEmCurso={};
+  function obterFactura(a, mes1, comMulta, base, multa){
+    var f0=ftExistente(a,mes1,comMulta); if(f0) return Promise.resolve(f0);
+    var k=(a&&a.num||'')+'|'+anoLectivo()+'|'+mes1;
+    if(_ftEmCurso[k]) return _ftEmCurso[k];
+    var p=obterFacturaUma(a, mes1, comMulta, base, multa).then(function(f){ delete _ftEmCurso[k]; return f; }, function(e){ delete _ftEmCurso[k]; throw e; });
+    _ftEmCurso[k]=p; return p;
+  }
+  async function obterFacturaUma(a, mes1, comMulta, base, multa){
     var f=ftExistente(a,mes1,comMulta); if(f) return f;
     if(!_ftLoaded){ var ok=await carregarFacturas(); if(!ok){ var e0=new Error('facturas indisponível'); e0.code='PGRST205'; throw e0; } f=ftExistente(a,mes1,comMulta); if(f) return f; }
     var ano=anoLectivo();
@@ -45278,6 +45290,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
               estado:'emitida', emitida_por:window.__meuUserId||null };
     if(escolaId()==='escola_demo'){ row.id='demo-ft-'+window.FACTURAS.length; row.emitida_em=new Date().toISOString(); window.FACTURAS.push(row); return row; } /* v6.192 */
     var r=await sbc().from('facturas').insert(row).select('*').single();
+    if(r.error && (r.error.code==='23505' || /facturas_um_mes_activa/.test(r.error.message||''))){
+      await carregarFacturas(); var fx=ftExistente(a,mes1,comMulta); if(fx) return fx;
+    }
     if(r.error) throw new Error(r.error.message);
     window.FACTURAS.push(r.data); return r.data;
   }
