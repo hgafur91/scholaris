@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.289</span>
+    <span class="logo-ver">v6.290</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -32718,6 +32718,7 @@ window.renderBalanceteRange=function(mIni,mFim){
       {id:'fg-dash-ent', lbl:'Dashboard de Entradas', ic:'ti-trending-up', go:'dash-entradas'},
       {id:'fg-pagamentos', lbl:'Propinas & Pagamentos', ic:'ti-credit-card', go:'pagamentos'},
       {id:'fg-renovacoes', lbl:'Renovações e Matrículas', ic:'ti-user-check', go:'renovacoes'},
+      {id:'fg-fecho-caixa', lbl:'Fecho de Caixa', ic:'ti-calculator', go:'fecho-caixa'},
       {id:'fg-emolumentos', lbl:'Emolumentos', ic:'ti-receipt', go:'emolumentos'},
       {id:'fg-reconciliacao', lbl:'Reconciliação Bancária', ic:'ti-file-check', go:'reconciliacao'},
       {id:'fg-bolsas', lbl:'Bolsas / Bolseiros', ic:'ti-discount-2', go:'bolsas'}
@@ -32749,6 +32750,7 @@ window.renderBalanceteRange=function(mIni,mFim){
     {id:'fg-receitas', lbl:'Receitas', ic:'ti-login-2', itens:[
       {id:'fg-pagamentos', lbl:'Propinas & Pagamentos', ic:'ti-credit-card', go:'pagamentos'},
       {id:'fg-renovacoes', lbl:'Renovações e Matrículas', ic:'ti-user-check', go:'renovacoes'},
+      {id:'fg-fecho-caixa', lbl:'Fecho de Caixa', ic:'ti-calculator', go:'fecho-caixa'},
       {id:'fg-emolumentos', lbl:'Emolumentos', ic:'ti-receipt', go:'emolumentos'}
     ]},
     {id:'fg-despesas', lbl:'Despesas', ic:'ti-logout-2', itens:[
@@ -52610,6 +52612,424 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     }catch(e){}
   };
 })();
+</script>
+<script>
+/* ═══ v6.290 — FECHO DE CAIXA DIÁRIO ═══════════════════════════════════════
+   Ecrã «Fecho de Caixa» (Receitas): todos os pagamentos do dia lidos da base,
+   por meio de pagamento e por tipo; o total do POS no sistema confere-se
+   com o talão de fecho do terminal (a escola não recebe numerário). «Fechar a caixa» grava o fecho
+   (tabela caixa_fechos, um por dia; não se altera — o director ou o gestor
+   reabrem). Imprime-se para assinar. Secretaria, gestor e director. ═════ */
+(function(){
+  if(window.__fechoCaixa) return; window.__fechoCaixa=true;
+  var PAPEIS=['secretario','gestor','director'];
+  var FORA=['estornado','anulado','rejeitado','cancelado'];
+  var S={ dia:null, pags:[], fecho:null, hist:[], erro:'', erroFecho:'' };
+  function sb(){ return window._supabase; }
+  function eid(){ return window._escolaId; }
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function quem(){ try{ return (curUser&&curUser.nome)||''; }catch(e){ return ''; } }
+  function direccao(){ return ['gestor','director'].indexOf(papel())>=0; }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mz(v){ try{ return (Math.round((Number(v)||0)*100)/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(v||0); } }
+  function hojeMz(){ var d=new Date(Date.now()+2*3600*1000); return d.toISOString().slice(0,10); }   /* dia de Maputo (UTC+2) */
+  function dataPT(d){ var p=String(d||'').slice(0,10).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):String(d||''); }
+  function semAcento(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+  function canalDe(p){
+    var c=semAcento(p.canal);
+    if(!c) return 'Não indicado';
+    if(/numer|caixa|dinheiro|cash/.test(c)) return 'Numerário';
+    if(/pos|multibanco|cartao/.test(c)) return 'POS / Multibanco';
+    if(/transf/.test(c)) return 'Transferência';
+    if(/depos/.test(c)) return 'Depósito';
+    return 'Outro';
+  }
+  function tipoDe(p){
+    var tp=semAcento(p.tipo||p.categoria_id), f=semAcento(p.familia);
+    if(f==='avulso') return 'Serviços e outros';
+    if(tp==='propinas'||tp==='propina'||f==='propina') return 'Propinas e multas';
+    if(/inscri|matric|renov/.test(tp)||f==='taxa_fixa') return 'Inscrições e matrículas';
+    return 'Serviços e outros';
+  }
+  function conta(p){ return FORA.indexOf(String(p.estado||''))<0 && (Number(p.valor_total)||0)>0; }
+
+  async function carregar(){
+    S.erro=''; S.erroFecho=''; S.pags=[]; S.fecho=null; S.hist=[];
+    if(!sb()||!eid()||eid()==='escola_demo'){ S.erro='Sem ligação à base de dados.'; return; }
+    var ini=S.dia+'T00:00:00+02:00', fimD=new Date(Date.parse(S.dia+'T00:00:00+02:00')+86400000).toISOString();
+    var campos='pag_id,aluno_num,aluno_nome,tipo,categoria_id,familia,valor_total,canal,banco,ref,estado,recibo_num,data_pag,registado_por,registado_em,obs';
+    var q=await Promise.all([
+      sb().from('pagamentos').select(campos).eq('escola_id',eid()).eq('data_pag',S.dia),
+      sb().from('pagamentos').select(campos).eq('escola_id',eid()).gte('registado_em',ini).lt('registado_em',fimD).neq('data_pag',S.dia),
+      sb().from('caixa_fechos').select('*').eq('escola_id',eid()).order('dia',{ascending:false}).limit(15)
+    ]);
+    if(q[0].error){ S.erro='Não foi possível ler os pagamentos: '+q[0].error.message; return; }
+    var outros=(q[1].error?[]:(q[1].data||[])).map(function(p){ p._outraData=true; return p; });
+    S.pags=(q[0].data||[]).concat(outros).sort(function(a,b){ return String(a.registado_em||'').localeCompare(String(b.registado_em||'')); });
+    if(q[2].error){ S.erroFecho='A tabela de fechos não está disponível: '+q[2].error.message; return; }
+    S.hist=q[2].data||[];
+    S.fecho=S.hist.find(function(f){ return f.dia===S.dia; })||null;
+    if(!S.fecho){ var r=await sb().from('caixa_fechos').select('*').eq('escola_id',eid()).eq('dia',S.dia).maybeSingle(); if(!r.error) S.fecho=r.data||null; }
+  }
+  function calcular(){
+    var R={ total:0, n:0, porCanal:{}, porTipo:{}, porConfirmar:0, nPorConfirmar:0, estornados:0, nEstornados:0, pos:0, outraData:0 };
+    S.pags.forEach(function(p){
+      if(p._outraData){ R.outraData++; return; }
+      var v=Number(p.valor_total)||0;
+      if(!conta(p)){ if(String(p.estado)==='estornado'){ R.estornados+=v; R.nEstornados++; } return; }
+      var c=canalDe(p), ti=tipoDe(p);
+      R.porCanal[c]=(R.porCanal[c]||0)+v; R.porTipo[ti]=(R.porTipo[ti]||0)+v;
+      R.total+=v; R.n++;
+      if(c==='POS / Multibanco') R.pos+=v;
+      if(String(p.estado)==='por_confirmar'){ R.porConfirmar+=v; R.nPorConfirmar++; }
+    });
+    return R;
+  }
+  function blocoTotais(titulo, mapa, total){
+    var linhas=Object.keys(mapa).sort().map(function(k){ return '<div class="ir"><span class="il">'+esc(k)+'</span><span class="iv">'+mz(mapa[k])+' MZM</span></div>'; }).join('');
+    return '<div class="card"><div class="ch"><span class="ct">'+esc(titulo)+'</span></div><div class="cb">'
+      +(linhas||'<div style="color:var(--t3);font-size:13px">Sem pagamentos.</div>')
+      +'<div class="ir" style="font-weight:800"><span class="il">Total</span><span class="iv">'+mz(total)+' MZM</span></div></div></div>';
+  }
+  function linhaPag(p){
+    var est=p.estado==='confirmado'?'<span class="badge bok">Confirmado</span>':(p.estado==='por_confirmar'?'<span class="badge bwn">Por confirmar</span>':'<span class="badge ber">'+esc(p.estado||'—')+'</span>');
+    var hora=p.registado_em?new Date(p.registado_em).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}):'—';
+    return '<tr'+(p._outraData?' style="opacity:.7"':'')+'><td>'+esc(hora)+'</td><td><div style="font-weight:600">'+esc(p.aluno_nome||'—')+'</div><div style="font-size:11px;color:var(--t3)">'+esc(p.aluno_num||'')+'</div></td>'
+      +'<td>'+esc(tipoDe(p))+'</td><td>'+esc(canalDe(p))+(p.ref?('<div style="font-size:11px;color:var(--t3)">'+esc(p.ref)+'</div>'):'')+'</td>'
+      +'<td style="text-align:right;font-weight:700">'+mz(p.valor_total)+'</td><td>'+est+(p._outraData?('<div style="font-size:11px;color:var(--am)">com data de '+esc(dataPT(p.data_pag))+'</div>'):'')+'</td>'
+      +'<td style="font-size:12px">'+esc(p.recibo_num||'—')+'</td><td style="font-size:12px;color:var(--t2)">'+esc(p.registado_por||'—')+'</td></tr>';
+  }
+  function blocoFecho(R){
+    if(S.erroFecho) return '<div class="card"><div class="cb"><div class="ib-box ib-am">'+esc(S.erroFecho)+'</div></div></div>';
+    if(S.fecho){
+      var f=S.fecho, dif=Number(f.diferenca)||0;
+      return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-lock"></i> Caixa fechada</span>'
+        +(direccao()?'<button class="btn btn-re btn-sm" onclick="window.__fcReabrir()"><i class="ti ti-lock-open"></i> Reabrir</button>':'')+'</div><div class="cb">'
+        +'<div class="ir"><span class="il">Fechada por</span><span class="iv">'+esc(f.fechado_por||'—')+' · '+esc(new Date(f.fechado_em).toLocaleString('pt-PT'))+'</span></div>'
+        +'<div class="ir"><span class="il">POS no sistema</span><span class="iv">'+mz(f.pos_sistema)+' MZM</span></div>'
+        +'<div class="ir"><span class="il">Talão do POS</span><span class="iv">'+mz(f.pos_talao)+' MZM</span></div>'
+        +'<div class="ir" style="font-weight:800"><span class="il">Diferença</span><span class="iv" style="color:'+(dif===0?'var(--g)':'var(--r)')+'">'+mz(dif)+' MZM</span></div>'
+        +(f.obs?('<div class="ir"><span class="il">Observações</span><span class="iv">'+esc(f.obs)+'</span></div>'):'')
+        +((Math.abs((Number(f.pos_sistema)||0)-R.pos)>0.009)?'<div class="ib-box ib-am" style="margin-top:8px;font-size:12px"><i class="ti ti-alert-triangle"></i> Depois do fecho o POS do dia mudou para '+mz(R.pos)+' MZM. A direcção deve ver o que foi registado depois.</div>':'')
+        +'</div></div>';
+    }
+    return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-calculator"></i> Fechar a caixa</span></div><div class="cb">'
+      +'<div class="ir" style="font-weight:700"><span class="il">Total do POS no sistema</span><span class="iv">'+mz(R.pos)+' MZM</span></div>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">'
+      +'<div><div class="fl">Total no talão de fecho do POS (MZM)</div><input id="fc-contado" class="ffi" type="number" min="0" step="0.01" oninput="window.__fcDif()"></div>'
+      +'<div><div class="fl">Diferença</div><div id="fc-dif" style="font-weight:800;padding:9px 0">—</div></div></div>'
+      +'<div style="margin-top:10px"><div class="fl">Observações (obrigatório se houver diferença)</div><input id="fc-obs" class="ffi" type="text" maxlength="300"></div>'
+      +(R.nPorConfirmar?'<div class="ib-box ib-am" style="margin-top:10px;font-size:12px"><i class="ti ti-alert-triangle"></i> Há '+R.nPorConfirmar+' transferência(s) por confirmar ('+mz(R.porConfirmar)+' MZM). Contam na receita só depois de aparecerem no extracto (Reconciliação).</div>':'')
+      +'<div style="text-align:right;margin-top:12px"><button class="btn btn-p" id="fc-go" onclick="window.__fcFechar()"><i class="ti ti-lock"></i> Fechar a caixa de '+esc(dataPT(S.dia))+'</button></div>'
+      +'</div></div>';
+  }
+  function blocoHistorico(){
+    if(!S.hist.length) return '';
+    return '<div class="card"><div class="ch"><span class="ct">Últimos fechos</span></div><div class="tw"><table><thead><tr><th>Dia</th><th style="text-align:right">Esperado</th><th style="text-align:right">Contado</th><th style="text-align:right">Diferença</th><th>Fechado por</th></tr></thead><tbody>'
+      +S.hist.map(function(f){ var d=Number(f.diferenca)||0; return '<tr style="cursor:pointer" data-d="'+esc(f.dia)+'" onclick="window.__fcDia(this.dataset.d)"><td>'+esc(dataPT(f.dia))+'</td><td style="text-align:right">'+mz(f.pos_sistema)+'</td><td style="text-align:right">'+mz(f.pos_talao)+'</td><td style="text-align:right;font-weight:700;color:'+(d===0?'var(--g)':'var(--r)')+'">'+mz(d)+'</td><td style="font-size:12px">'+esc(f.fechado_por||'—')+'</td></tr>'; }).join('')
+      +'</tbody></table></div></div>';
+  }
+  function render(){
+    var el=document.getElementById('fecho-caixa-c'); if(!el) return;
+    if(PAPEIS.indexOf(papel())<0){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à secretaria e à direcção.</div>'; return; }
+    var cab='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px">'
+      +'<div class="fl" style="margin:0">Dia</div><input type="date" class="ffi" style="width:auto" value="'+esc(S.dia)+'" max="'+esc(hojeMz())+'" onchange="window.__fcDia(this.value)">'
+      +'<button class="btn btn-g btn-sm" onclick="window.__fcDia(\''+esc(hojeMz())+'\')">Hoje</button>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__fcImprimir()"><i class="ti ti-printer"></i> Imprimir</button></div>';
+    if(S.erro){ el.innerHTML=cab+'<div class="ib-box ib-am">'+esc(S.erro)+'</div>'; return; }
+    var R=calcular();
+    var lista=S.pags.length?S.pags.map(linhaPag).join(''):'<tr><td colspan="8" style="text-align:center;color:var(--t3);padding:16px">Nenhum pagamento neste dia.</td></tr>';
+    el.innerHTML=cab
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
+      +blocoTotais('Por meio de pagamento', R.porCanal, R.total)+blocoTotais('Por tipo', R.porTipo, R.total)+blocoFecho(R)+'</div>'
+      +(R.nEstornados?'<div class="ib-box ib-blue" style="margin-bottom:12px;font-size:12px"><i class="ti ti-info-circle"></i> '+R.nEstornados+' pagamento(s) estornado(s) neste dia ('+mz(R.estornados)+' MZM) não entram nos totais.</div>':'')
+      +(R.outraData?'<div class="ib-box ib-am" style="margin-bottom:12px;font-size:12px"><i class="ti ti-alert-triangle"></i> '+R.outraData+' pagamento(s) registado(s) neste dia com outra data — aparecem na lista mas não nos totais deste dia.</div>':'')
+      +'<div class="card"><div class="ch"><span class="ct">Pagamentos do dia</span><span style="font-size:11px;color:var(--t3)">'+R.n+'</span></div><div class="tw"><table><thead><tr><th>Hora</th><th>Aluno</th><th>Tipo</th><th>Meio</th><th style="text-align:right">Valor (MZM)</th><th>Estado</th><th>Recibo</th><th>Registado por</th></tr></thead><tbody>'+lista+'</tbody></table></div></div>'
+      +'<div style="margin-top:14px">'+blocoHistorico()+'</div>';
+    window.__fcDif();
+  }
+  window.__fcDif=function(){
+    var i=document.getElementById('fc-contado'), o=document.getElementById('fc-dif'); if(!i||!o) return;
+    if(i.value===''){ o.textContent='—'; o.style.color=''; return; }
+    var d=(Number(i.value)||0)-calcular().pos; o.textContent=mz(d)+' MZM'+(d>0?' (a mais)':d<0?' (a menos)':''); o.style.color=Math.abs(d)<0.005?'var(--g)':'var(--r)';
+  };
+  window.__fcDia=async function(dia){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(dia||''))) return;
+    if(dia>hojeMz()){ t('Não se fecha um dia que ainda não chegou'); return; }
+    S.dia=dia; var el=document.getElementById('fecho-caixa-c'); if(el) el.innerHTML='<div style="padding:16px;color:var(--t2)">A carregar…</div>';
+    try{ await carregar(); }catch(e){ S.erro='Erro: '+((e&&e.message)||e); }
+    render();
+  };
+  window.rFechoCaixa=function(){ window.__fcDia(S.dia||hojeMz()); };
+  window.__fcFechar=async function(){
+    if(PAPEIS.indexOf(papel())<0){ t('Sem permissão'); return; }
+    if(S.fecho){ t('Esta caixa já está fechada'); return; }
+    var i=document.getElementById('fc-contado'), obs=String((document.getElementById('fc-obs')||{}).value||'').trim();
+    if(!i||i.value===''){ t('Indique o total do talão do POS (0 se não houve POS)'); return; }
+    var contado=Math.round((Number(i.value)||0)*100)/100; if(contado<0){ t('O valor contado não pode ser negativo'); return; }
+    var R=calcular(), dif=Math.round((contado-R.pos)*100)/100;
+    if(Math.abs(dif)>=0.01 && obs.length<5){ t('Há uma diferença de '+mz(dif)+' MZM: explique-a nas observações'); return; }
+    if(!confirm('Fechar a caixa de '+dataPT(S.dia)+'?\n\nPOS no sistema: '+mz(R.pos)+' MZM\nTalão do POS: '+mz(contado)+' MZM\nDiferença: '+mz(dif)+' MZM\n\nDepois de fechada só o director ou o gestor a reabrem.')) return;
+    var go=document.getElementById('fc-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
+    var row={ escola_id:eid(), dia:S.dia, pos_sistema:Math.round(R.pos*100)/100, pos_talao:contado, diferenca:dif, obs:obs||null, fechado_por:quem(),
+      totais:{ total:R.total, n:R.n, porCanal:R.porCanal, porTipo:R.porTipo, porConfirmar:R.porConfirmar, nPorConfirmar:R.nPorConfirmar, estornados:R.estornados, nEstornados:R.nEstornados } };
+    var r=await sb().from('caixa_fechos').insert(row).select('*').single();
+    if(r.error){ if(go){ go.disabled=false; go.style.opacity=1; } t(/duplicate|unique/i.test(r.error.message)?'Esta caixa já foi fechada por outra pessoa':'Não foi possível fechar: '+r.error.message); window.rFechoCaixa(); return; }
+    t('Caixa de '+dataPT(S.dia)+' fechada'+(dif?(' · diferença '+mz(dif)+' MZM'):''));
+    window.rFechoCaixa();
+  };
+  window.__fcReabrir=async function(){
+    if(!direccao()){ t('Só o director ou o gestor reabrem a caixa'); return; }
+    if(!S.fecho) return;
+    if(!confirm('Reabrir a caixa de '+dataPT(S.dia)+'? O fecho é apagado e fica registado na auditoria.')) return;
+    var r=await sb().from('caixa_fechos').delete().eq('id',S.fecho.id).select('id');
+    if(r.error||!(r.data||[]).length){ t('Não foi possível reabrir: '+((r.error&&r.error.message)||'sem permissão')); return; }
+    t('Caixa reaberta'); window.rFechoCaixa();
+  };
+  window.__fcImprimir=function(){
+    var R=calcular(), f=S.fecho, nome=(typeof ESCOLA_SETTINGS!=='undefined'&&ESCOLA_SETTINGS.nome)||(typeof __nomeEscola==='function'?__nomeEscola():'Escola');
+    function tab(m){ return Object.keys(m).sort().map(function(k){ return '<tr><td>'+esc(k)+'</td><td class="v">'+mz(m[k])+'</td></tr>'; }).join('')+'<tr class="t"><td>Total</td><td class="v">'+mz(R.total)+'</td></tr>'; }
+    var linhas=S.pags.filter(function(p){ return !p._outraData; }).map(function(p){ return '<tr><td>'+esc(p.registado_em?new Date(p.registado_em).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}):'')+'</td><td>'+esc(p.aluno_nome||'')+' '+esc(p.aluno_num||'')+'</td><td>'+esc(tipoDe(p))+'</td><td>'+esc(canalDe(p))+'</td><td>'+esc(p.estado||'')+'</td><td>'+esc(p.recibo_num||'')+'</td><td class="v">'+mz(p.valor_total)+'</td></tr>'; }).join('');
+    var html='<!doctype html><html><head><meta charset="utf-8"><title>Fecho de caixa '+esc(dataPT(S.dia))+'</title><style>body{font-family:Arial,sans-serif;font-size:12px;color:#111;margin:28px}h1{font-size:18px;margin:0}h2{font-size:13px;margin:18px 0 6px}.sub{color:#555;margin-bottom:14px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:5px 6px;text-align:left}.v{text-align:right}.t td{font-weight:bold;border-top:2px solid #111}.g{display:grid;grid-template-columns:1fr 1fr;gap:20px}.ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:50px}.ass div{border-top:1px solid #111;padding-top:4px;text-align:center}</style></head><body>'
+      +'<h1>'+esc(nome)+' — Fecho de caixa</h1><div class="sub">Dia '+esc(dataPT(S.dia))+' · impresso em '+esc(new Date().toLocaleString('pt-PT'))+(f?(' · fechado por '+esc(f.fechado_por||'')+' em '+esc(new Date(f.fechado_em).toLocaleString('pt-PT'))):' · CAIXA AINDA NÃO FECHADA')+'</div>'
+      +'<div class="g"><div><h2>Por meio de pagamento (MZM)</h2><table>'+tab(R.porCanal)+'</table></div><div><h2>Por tipo (MZM)</h2><table>'+tab(R.porTipo)+'</table></div></div>'
+      +'<h2>POS</h2><table><tr><td>Total no sistema</td><td class="v">'+mz(f?f.pos_sistema:R.pos)+'</td></tr><tr><td>Talão de fecho do terminal</td><td class="v">'+(f?mz(f.pos_talao):'')+'</td></tr><tr class="t"><td>Diferença</td><td class="v">'+(f?mz(f.diferenca):'')+'</td></tr>'+(f&&f.obs?('<tr><td colspan="2">Observações: '+esc(f.obs)+'</td></tr>'):'')+'</table>'
+      +(R.nPorConfirmar?'<p>Por confirmar: '+R.nPorConfirmar+' pagamento(s), '+mz(R.porConfirmar)+' MZM.</p>':'')
+      +'<h2>Pagamentos ('+R.n+')</h2><table><tr><th>Hora</th><th>Aluno</th><th>Tipo</th><th>Meio</th><th>Estado</th><th>Recibo</th><th class="v">Valor</th></tr>'+linhas+'</table>'
+      +'<div class="ass"><div>Secretaria</div><div>Direcção</div></div></body></html>';
+    var w=window.open('','_blank','width=900,height=800'); if(w){ w.document.write(html); w.document.close(); }
+  };
+
+  /* vista e navegação */
+  function garantirVista(){
+    if(document.getElementById('v-fecho-caixa')) return;
+    var main=document.querySelector('.main')||document.querySelector('#main')||document.body;
+    var v=document.createElement('div'); v.className='view'; v.id='v-fecho-caixa';
+    v.innerHTML='<div class="ph"><div><div class="ph-title">Fecho de Caixa</div><div class="ph-sub">O que entrou no dia, por meio de pagamento, e a conferência com o talão do POS</div></div></div><div id="fecho-caixa-c"></div>';
+    main.appendChild(v);
+  }
+  garantirVista();
+  try{ VM['fecho-caixa']='v-fecho-caixa'; }catch(e){}
+  function embrulharGo(){
+    if(typeof window.go!=='function' || window.go.__fechoCaixa) return;
+    var anterior=window.go;
+    var novo=function(id){
+      if(id!=='fecho-caixa') return anterior.apply(this, arguments);
+      try{
+        garantirVista();
+        document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
+        document.getElementById('v-fecho-caixa').classList.add('on');
+        document.querySelectorAll('.si,.ssi').forEach(function(s){ s.classList.remove('on'); });
+        ['si-fecho-caixa','fg-fecho-caixa'].forEach(function(k){ var s=document.getElementById(k); if(s) s.classList.add('on'); });
+        window.__viewActual='fecho-caixa';
+        window.rFechoCaixa();
+      }catch(e){ console.warn('[fecho de caixa]', e&&e.message); }
+    };
+    novo.__fechoCaixa=true; Object.keys(anterior).forEach(function(k){ try{ novo[k]=anterior[k]; }catch(e){} });
+    window.go=novo; try{ go=novo; }catch(e){}
+  }
+  embrulharGo(); setInterval(embrulharGo, 2000);
+})();
+
+</script>
+<script>
+/* ═══ v6.290 — PAGAMENTOS DE SERVIÇOS (EMOLUMENTOS) ════════════════════════
+   1) Preços: só o gestor e o director alteram; a secretaria consulta e imprime.
+      Gravados em escolas.config.servicos, com verificação (antes perdiam-se).
+   2) Registo: meio Transferência ou POS (a escola não recebe numerário).
+      POS fica confirmado e sai logo o recibo oficial; transferência fica por
+      confirmar até ser cruzada com o extracto (mesma regra das propinas).
+   3) A gravação é esperada: se falhar, diz-se porquê e nada fica no ecrã.
+   4) Aluno: os do ano em vista e também os de outros anos (procura na base). ═ */
+(function(){
+  if(window.__servicosFix) return; window.__servicosFix=true;
+  var CANAIS=[{v:'transferencia',l:'Transferência bancária'},{v:'pos',l:'POS (cartão)'}];
+  function sb(){ return window._supabase; }
+  function eid(){ return window._escolaId; }
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function podeEditar(){ return ['gestor','director'].indexOf(papel())>=0; }
+  function podeRegistar(){ return ['gestor','director','secretario'].indexOf(papel())>=0; }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mz(v){ try{ return (Number(v)||0).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(v||0); } }
+  function hojeMz(){ return new Date(Date.now()+2*3600*1000).toISOString().slice(0,10); }
+  function lista(){ return window.SERVICOS_AVULSOS||[]; }
+  function porId(id){ return lista().filter(function(s){ return s.id===id; })[0]||null; }
+  /* nomes de origem sem acentos (saem assim no recibo): corrigir só os que nunca foram editados */
+  var ACENTOS={'Exame de Recurso (2a epoca)':'Exame de Recurso (2.ª época)','Declaracao de Notas':'Declaração de Notas','Declaracao de Transferencia':'Declaração de Transferência','Reactivacao de Matricula':'Reactivação de Matrícula','Emissao de Certificado':'Emissão de Certificado','2a Via de Cartao':'2.ª Via de Cartão'};
+  lista().forEach(function(s){ if(ACENTOS[s.nome]) s.nome=ACENTOS[s.nome]; });
+  function anoVista(){ try{ return window.__anoVista(); }catch(e){ return new Date().getFullYear(); } }
+
+  /* ── 1. Preços: gravar com verificação; só a direcção ── */
+  async function gravarServicos(){
+    var novos=lista().map(function(s){ return {id:s.id, nome:s.nome, preco:Math.round((Number(s.preco)||0)*100)/100, ativo:s.ativo!==false}; });
+    try{ if(typeof CONFIG!=='undefined'&&CONFIG) CONFIG.servicos=novos; }catch(e){}
+    if(!sb()||!eid()||eid()==='escola_demo') return true;
+    var r=await sb().from('escolas').select('config').eq('id',eid()).single();
+    if(r.error){ t('Não foi possível gravar os preços: '+r.error.message); return false; }
+    var cfg=Object.assign({}, r.data&&r.data.config||{}, {servicos:novos});
+    var u=await sb().from('escolas').update({config:cfg}).eq('id',eid()).select('id');
+    if(u.error||!(u.data||[]).length){ t('Não foi possível gravar os preços: '+((u.error&&u.error.message)||'sem permissão')); return false; }
+    return true;
+  }
+  function depoisDeMudar(){
+    gravarServicos().then(function(ok){ if(ok) t('Preços guardados'); });
+    try{ var v=document.getElementById('v-emolumentos'); if(v&&v.classList.contains('on')&&typeof window.rEmol==='function') window.rEmol(); }catch(e){}
+  }
+  window.setPrecoServico=function(id,val){
+    if(!podeEditar()){ t('Só o gestor ou o director alteram os preços'); return; }
+    var s=porId(id), v=parseFloat(val); if(!s) return;
+    if(!(v>=0)){ t('Preço inválido'); return; }
+    s.preco=v; depoisDeMudar();
+  };
+  window.toggleServico=function(id){
+    if(!podeEditar()){ t('Só o gestor ou o director alteram os serviços'); return; }
+    var s=porId(id); if(!s) return; s.ativo=(s.ativo===false); depoisDeMudar(); window.abrirGestorServicos();
+  };
+  window.addServico=function(){
+    if(!podeEditar()){ t('Só o gestor ou o director acrescentam serviços'); return; }
+    var n=document.getElementById('serv-nome'), p=document.getElementById('serv-preco');
+    var nome=n&&n.value&&n.value.trim(); if(!nome){ t('Indique o nome'); return; }
+    var preco=parseFloat(p&&p.value); if(!(preco>0)){ t('Indique o preço'); return; }
+    var id=nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||('serv'+Date.now());
+    if(porId(id)){ t('Já existe'); return; }
+    lista().push({id:id,nome:nome,preco:preco,ativo:true}); depoisDeMudar(); window.abrirGestorServicos();
+  };
+  window.abrirGestorServicos=function(){
+    var ex=document.getElementById('serv-modal'); if(ex) ex.remove();
+    var ed=podeEditar();
+    var linhas=lista().slice().sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),'pt'); }).map(function(s){
+      var off=s.ativo===false;
+      if(!ed){ if(off) return ''; return '<tr><td style="padding:8px">'+esc(s.nome)+'</td><td style="padding:8px;text-align:right;font-weight:700">'+mz(s.preco)+' MZM</td></tr>'; }
+      return '<tr style="'+(off?'opacity:.5':'')+'"><td style="padding:8px">'+esc(s.nome)+'</td><td style="padding:8px"><input type="number" min="0" step="0.01" value="'+esc(s.preco)+'" style="width:100px" class="ffi" data-id="'+esc(s.id)+'" onchange="setPrecoServico(this.dataset.id,this.value)"></td>'
+        +'<td style="padding:8px;text-align:right"><button class="btn btn-g btn-sm" data-id="'+esc(s.id)+'" onclick="toggleServico(this.dataset.id)">'+(off?'Inactivo':'Activo')+'</button></td></tr>';
+    }).join('');
+    var h='<div id="serv-modal" style="position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center" onclick="if(event.target===this)this.remove()">'
+      +'<div style="background:var(--card);border:1px solid var(--b);border-radius:var(--rad);padding:22px;width:540px;max-width:92vw;max-height:86vh;overflow:auto">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="font-weight:700;font-size:16px">Serviços / Emolumentos</div><button class="btn btn-g btn-sm" onclick="document.getElementById(\'serv-modal\').remove()"><i class="ti ti-x"></i></button></div>'
+      +(ed?'':'<div class="ib-box ib-blue" style="font-size:12px;margin-bottom:10px"><i class="ti ti-info-circle"></i> Tabela de preços em vigor. Só o gestor ou o director a alteram.</div>')
+      +'<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px"><thead><tr style="color:var(--t2);text-align:left"><th style="padding:8px">Serviço</th><th style="padding:8px'+(ed?'':';text-align:right')+'">Preço (MZM)</th>'+(ed?'<th style="padding:8px;text-align:right">Estado</th>':'')+'</tr></thead><tbody>'+linhas+'</tbody></table>'
+      +(ed?'<div style="border-top:1px solid var(--b);padding-top:12px"><div style="font-weight:600;margin-bottom:8px;font-size:13px">Acrescentar serviço</div><div style="display:flex;gap:8px"><input id="serv-nome" class="ffi" style="flex:1" placeholder="Nome do serviço" maxlength="80"><input id="serv-preco" type="number" min="0" step="0.01" class="ffi" style="width:110px" placeholder="Preço"><button class="btn btn-p" onclick="addServico()"><i class="ti ti-plus"></i></button></div></div>':'')
+      +'<div style="text-align:right;margin-top:12px"><button class="btn btn-g btn-sm" onclick="if(window.__emolImprimir)window.__emolImprimir()"><i class="ti ti-printer"></i> Imprimir tabela</button></div>'
+      +'</div></div>';
+    var d=document.createElement('div'); d.innerHTML=h; document.body.appendChild(d.firstChild);
+  };
+
+  /* ── 4. Alunos: os do ano em vista + antigos (lidos uma vez da base) ── */
+  var _antigos=null, _antigosEm=0;
+  async function carregarAntigos(){
+    if(_antigos && Date.now()-_antigosEm<300000) return _antigos;
+    if(!sb()||!eid()||eid()==='escola_demo'){ _antigos=[]; return _antigos; }
+    var r=await sb().from('alunos').select('numero_aluno,nome_completo,ativo').eq('escola_id',eid()).limit(10000);
+    _antigos=(r.error?[]:(r.data||[])).filter(function(a){ return a.numero_aluno&&a.nome_completo; });
+    _antigosEm=Date.now(); return _antigos;
+  }
+  function opcoesAlunos(){
+    var vistos={}, out=[];
+    (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){ if(!a.num||vistos[a.num]) return; vistos[a.num]=1; out.push({num:a.num,nome:a.nome,turma:a.turma||null,id:a.id,actual:true}); });
+    (_antigos||[]).forEach(function(a){ if(vistos[a.numero_aluno]) return; vistos[a.numero_aluno]=1; out.push({num:a.numero_aluno,nome:a.nome_completo,turma:null,id:null,actual:false}); });
+    out.sort(function(x,y){ return String(x.nome).localeCompare(String(y.nome),'pt'); });
+    return out;
+  }
+  function rotulo(o){ return o.nome+' — '+o.num+(o.actual?(o.turma?(' · '+o.turma):''):' · outro ano'); }
+  function preencherLista(){
+    var dl=document.getElementById('av2-alunos'); if(!dl) return;
+    dl.innerHTML=opcoesAlunos().map(function(o){ return '<option value="'+esc(rotulo(o))+'"></option>'; }).join('');
+  }
+
+  /* ── 2. Formulário de registo ── */
+  function renderAvulsos(body){
+    if(!podeRegistar()){ body.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Sem permissão.</div>'; return; }
+    var servs=lista().filter(function(s){ return s.ativo!==false; }).slice().sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),'pt'); });
+    var optS=servs.map(function(s){ return '<option value="'+esc(s.id)+'">'+esc(s.nome)+' — '+mz(s.preco)+' MZM</option>'; }).join('');
+    var optC=CANAIS.map(function(c){ return '<option value="'+c.v+'">'+c.l+'</option>'; }).join('');
+    var lab=function(x){ return '<div class="fl">'+x+'</div>'; };
+    body.innerHTML='<div class="ib-box ib-blue" style="margin-bottom:14px;font-size:12px"><i class="ti ti-info-circle"></i> Pagamento por <strong>POS</strong>: fica confirmado e sai logo o recibo. '
+      +'Por <strong>transferência</strong>: fica por confirmar até aparecer no extracto (Reconciliação); o recibo sai depois. Os preços vêm da tabela de <strong>Serviços</strong>.</div>'
+      +'<div class="card"><div class="cb"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">'
+      +'<div style="grid-column:1/-1">'+lab('Aluno (nome ou nº; inclui alunos de outros anos)')+'<input id="av2-aluno" class="ffi" list="av2-alunos" autocomplete="off" placeholder="Escreva para procurar…"><datalist id="av2-alunos"></datalist></div>'
+      +'<div>'+lab('Serviço')+'<select id="av2-serv" class="ffi" onchange="window.__av2Preco()">'+optS+'</select></div>'
+      +'<div>'+lab('Valor (MZM)')+'<input id="av2-valor" class="ffi" type="number" readonly style="background:var(--bg3)"></div>'
+      +'<div>'+lab('Meio de pagamento')+'<select id="av2-canal" class="ffi" onchange="window.__av2Canal()">'+optC+'</select></div>'
+      +'<div>'+lab('Data do pagamento')+'<input id="av2-data" class="ffi" type="date" max="'+hojeMz()+'" value="'+hojeMz()+'"></div>'
+      +'<div>'+lab('<span id="av2-ref-l">Nº da operação bancária</span>')+'<input id="av2-ref" class="ffi" type="text" maxlength="60"></div>'
+      +'<div>'+lab('Observações (opcional)')+'<input id="av2-obs" class="ffi" type="text" maxlength="200"></div>'
+      +'</div><div style="text-align:right;margin-top:14px"><button class="btn btn-p" id="av2-go" onclick="window.registarAvulso()"><i class="ti ti-check"></i> Registar pagamento</button></div></div></div>';
+    window.__av2Preco(); window.__av2Canal(); preencherLista();
+    carregarAntigos().then(preencherLista, function(){});
+  }
+  window.__av2Preco=function(){ var s=porId((document.getElementById('av2-serv')||{}).value), v=document.getElementById('av2-valor'); if(v) v.value=s?s.preco:''; };
+  window.__av2Canal=function(){ var c=(document.getElementById('av2-canal')||{}).value, l=document.getElementById('av2-ref-l'); if(l) l.textContent=c==='pos'?'Nº do talão do POS':'Nº da operação bancária'; };
+
+  window.registarAvulso=async function(){
+    if(!podeRegistar()){ t('Sem permissão'); return; }
+    try{ if(typeof window.__emConsulta==='function'&&window.__emConsulta()){ t('Ano em consulta: só leitura'); return; } }catch(e){}
+    var txt=String((document.getElementById('av2-aluno')||{}).value||'').trim();
+    var al=opcoesAlunos().filter(function(o){ return rotulo(o)===txt; })[0];
+    if(!al){ t('Escolha o aluno da lista'); return; }
+    var serv=porId((document.getElementById('av2-serv')||{}).value); if(!serv||serv.ativo===false){ t('Escolha o serviço'); return; }
+    var valor=Number(serv.preco)||0; if(valor<=0){ t('Este serviço não tem preço. Peça à direcção para o definir.'); return; }
+    var canal=(document.getElementById('av2-canal')||{}).value; if(!CANAIS.some(function(c){ return c.v===canal; })){ t('Escolha o meio de pagamento'); return; }
+    var data=(document.getElementById('av2-data')||{}).value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(data||'')){ t('Indique a data'); return; }
+    if(data>hojeMz()){ t('A data não pode ser futura'); return; }
+    var ref=String((document.getElementById('av2-ref')||{}).value||'').trim();
+    if(ref.length<3){ t(canal==='pos'?'Indique o nº do talão do POS':'Indique o nº da operação bancária'); return; }
+    var obs=String((document.getElementById('av2-obs')||{}).value||'').trim();
+    var estado=canal==='pos'?'confirmado':'por_confirmar';
+    var quem=(typeof curUser!=='undefined'&&curUser&&curUser.nome)||'';
+    var pagId='PAG'+Date.now().toString(36).toUpperCase()+Math.floor(Math.random()*100);
+    var agora=new Date().toISOString();
+    var go=document.getElementById('av2-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
+    var row={ escola_id:eid(), pag_id:pagId, aluno_num:al.num, aluno_nome:al.nome, turma_id:al.turma||null, meses:[],
+      valor_total:valor, valor_base:valor, data_pag:data, canal:canal, banco:null, ref:ref, obs:serv.nome+(obs?(' — '+obs):''),
+      estado:estado, tipo:serv.id, categoria_id:serv.id, familia:'avulso', ano:anoVista(), registado_por:quem, registado_em:agora };
+    var r;
+    try{ r=await sb().from('pagamentos').insert(row).select('id').single(); }catch(e){ r={error:{message:(e&&e.message)||'sem ligação'}}; }
+    if(go){ go.disabled=false; go.style.opacity=1; }
+    if(r.error){ t('O pagamento NÃO foi registado: '+r.error.message); return; }
+    var pag={ id:pagId, alunoId:al.id, alunoNome:al.nome, alunoNum:al.num, turmaId:al.turma||null, meses:[], valorTotal:valor, valorBase:valor,
+      tipo:serv.id, categoriaId:serv.id, categoriaNome:serv.nome, familia:'avulso', data:data, canal:canal, banco:null, ref:ref, obs:row.obs,
+      estado:estado, confirmedBy:null, confirmedAt:null, confirmedRef:null, registadoPor:quem, registadoEm:agora, reciboNum:'' };
+    try{ if(typeof PAGAMENTOS!=='undefined'&&PAGAMENTOS.push) PAGAMENTOS.push(pag); }catch(e){}
+    try{ if(typeof logAudit==='function') logAudit('PAGAMENTO_SERVICO', serv.nome+' — '+al.nome, mz(valor)+' MZM · '+canal+' · ref '+ref, '', estado); }catch(e){}
+    try{ if(typeof window.__refreshFinanceiro==='function') window.__refreshFinanceiro(); }catch(e){}
+    var f=document.getElementById('av2-aluno'); if(f) f.value='';
+    ['av2-ref','av2-obs'].forEach(function(k){ var x=document.getElementById(k); if(x) x.value=''; });
+    if(estado!=='confirmado'){ t(serv.nome+' registado ('+mz(valor)+' MZM). Fica por confirmar até aparecer no extracto; o recibo sai depois.'); return; }
+    try{
+      if(typeof window.__rcAtribuir==='function') await window.__rcAtribuir(pag);
+      if(typeof window.emitirReciboPag==='function') window.emitirReciboPag(pag);
+    }catch(e){ t(serv.nome+' registado, mas o recibo não saiu: '+((e&&e.message)||e)+' Emita-o depois em Pagamentos.'); }
+  };
+
+  /* O separador «Avulsos / Serviços» passa a usar este formulário. */
+  function ligar(){
+    if(typeof window.pagTab!=='function' || window.pagTab.__servicosFix) return;
+    var ant=window.pagTab;
+    var novo=function(id){
+      var r=ant.apply(this, arguments);
+      try{ if((id||(window.__pagTabActual&&window.__pagTabActual()))==='avulsos'){ var b=document.getElementById('pag-tab-body'); if(b) renderAvulsos(b); } }catch(e){}
+      return r;
+    };
+    novo.__servicosFix=true; window.pagTab=novo; try{ pagTab=novo; }catch(e){}
+  }
+  function ligarRender(){
+    if(typeof window.rPagamentos!=='function' || window.rPagamentos.__servicosFix) return;
+    var ant=window.rPagamentos;
+    var novo=function(){
+      var r=ant.apply(this, arguments);
+      try{ if(window.__pagTabActual&&window.__pagTabActual()==='avulsos'){ var b=document.getElementById('pag-tab-body'); if(b) renderAvulsos(b); } }catch(e){}
+      return r;
+    };
+    novo.__servicosFix=true; window.rPagamentos=novo; try{ rPagamentos=novo; }catch(e){}
+    try{ if(typeof RENDER_MAP!=='undefined') RENDER_MAP['pagamentos']=function(){ window.rPagamentos(); }; }catch(e){}
+  }
+  ligar(); ligarRender(); setInterval(function(){ ligar(); ligarRender(); }, 2000);
+  window.__servicosTeste={ opcoesAlunos:opcoesAlunos, carregarAntigos:carregarAntigos, renderAvulsos:renderAvulsos };
+})();
+
 </script>
 </body>
 </html>
