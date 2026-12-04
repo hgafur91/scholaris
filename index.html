@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.287</span>
+    <span class="logo-ver">v6.288</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -47311,6 +47311,11 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     r.pags=q[2].data||[];
     (q[4].data||[]).forEach(function(f){ if(f.estado_final==='reprovado'||f.estado_final==='recorrencia') r.repetem[f.aluno_id]=true; });
     window.__renovRepetem=r.repetem;
+    r.docs={};
+    if(r.mats.length){
+      var rd=await sb().from('documentos_aluno').select('aluno_id,tipo').eq('escola_id',escId()).in('aluno_id',r.mats.map(function(m){ return m.aluno_id; }));
+      (rd.data||[]).forEach(function(d){ (r.docs[d.aluno_id]=r.docs[d.aluno_id]||{})[d.tipo]=true; });
+    }
     try{ var fr=q[3].data&&q[3].data.config&&q[3].data.config.renovacoes; if(fr&&typeof fr==='object') CONFIG.renovacoes=fr; }catch(e){}
     return r;
   }
@@ -47531,6 +47536,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var prox=D.prox, activo=window.__anoActivo();
     if(!D.idProx){ host.innerHTML='<div class="ib-box ib-am">O ano lectivo '+prox+' ainda não está criado.</div>'; return; }
     window.__renovCands=D.cands;
+    window.__renovDocs=D.docs||{};
     var alunos=(typeof ALUNOS!=='undefined'?ALUNOS:[]);
     var idsActuais={}; alunos.forEach(function(a){ if(a._dbId) idsActuais[a._dbId]=true; });
     var renovadosIds={}, pendentes=[];
@@ -47625,7 +47631,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
           }).join(''):'<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--t3)">Sem candidaturas aprovadas.</td></tr>')
         +'</tbody></table></div></div>';
       h+=controlosLista(novos,'novos');
-      h+='<div class="card"><div class="ch"><span class="ct">Novos matriculados para '+prox+'</span><span style="font-size:11px;color:var(--t3)">'+novos.length+'</span></div><div class="tw"><table><thead><tr><th>Aluno</th><th>Nº</th><th>Classe '+prox+'</th><th>Estado</th><th>Matrícula</th><th></th></tr></thead><tbody>'
+      h+='<div class="card"><div class="ch"><span class="ct">Novos matriculados para '+prox+'</span><span style="font-size:11px;color:var(--t3)">'+novos.length+'</span></div><div class="tw"><table><thead><tr><th>Aluno</th><th>Nº</th><th>Classe '+prox+'</th><th>Estado</th><th>Matrícula</th><th>Dossier</th><th></th></tr></thead><tbody>'
         +(novos.length?ordemMats(novos,'novos').map(function(m){
             var al=m.alunos||{};
             var faltam=m.isenta_matricula?[]:['matricula'].filter(function(tp){ return !(PG[al.numero_aluno]||{})[tp]; });
@@ -47634,6 +47640,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
             return '<tr><td style="font-weight:600">'+'<a href="#" style="color:var(--a)" data-a="'+esc(m.aluno_id)+'" onclick="event.preventDefault();window.__perfilInscrito(this.dataset.a)">'+esc(al.nome_completo||'—')+'</a>'+'</td><td>'+esc(al.numero_aluno||'—')+'</td><td>'+(m.classe!=null?nomeClasse(m.classe):'—')+'</td>'
               +'<td>'+(m.estado==='pendente'?'<span class="badge bwn">Por aprovar</span>':'<span class="badge bok">Aprovado</span>')+'</td>'
               +'<td>'+(m.isenta_matricula?'<span class="badge bok">Isenta · campanha</span>':estadoPag(PG,al.numero_aluno,'matricula'))+'</td>'
+              +'<td>'+badgeDossier((D.docs||{})[m.aluno_id])+'</td>'
               +'<td style="text-align:right;white-space:nowrap"><button class="btn btn-g btn-sm" title="Termo de Responsabilidade e Plano de Pagamento" data-a="'+esc(m.aluno_id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button> '+((faltam.length&&!fech)?('<button class="btn btn-p btn-sm" data-n="'+esc(al.numero_aluno)+'" onclick="window.__renovPagarAbrir(this.dataset.n)"><i class="ti ti-cash"></i> Registar pagamento</button>'):'')+'</td></tr>'; }).join('')
           :'<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--t3)">Ainda não há novos matriculados.</td></tr>')
         +'</tbody></table></div></div>';
@@ -47646,7 +47653,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       h+='<div style="font-size:13px;color:var(--t2);margin-bottom:10px">'+(podeAprovar
         ? 'Matrículas e renovações à espera da sua aprovação. Só depois de aprovadas é que contam e que as contas são criadas.'
         : 'Matrículas e renovações registadas, à espera da aprovação do gestor ou do director.')+'</div>';
-      h+='<div class="card"><div class="tw"><table><thead><tr><th>Aluno</th><th>Tipo</th><th>Classe '+prox+'</th><th>Pago</th><th>Registado</th><th></th></tr></thead><tbody>'
+      h+='<div class="card"><div class="tw"><table><thead><tr><th>Aluno</th><th>Tipo</th><th>Classe '+prox+'</th><th>Dossier</th><th>Pago</th><th>Registado</th><th></th></tr></thead><tbody>'
         +(pendentes.length?pendentes.map(function(m){
             var al=m.alunos||{}, pg=PG[al.numero_aluno]||{};
             var pagos=['inscricao','matricula'].filter(function(tp){ return pg[tp]; }).map(function(tp){ return (tp==='inscricao'?'Renovação':'Matrícula')+(pg[tp]==='confirmado'?'':' (por confirmar)'); });
@@ -47654,6 +47661,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
             return '<tr><td><div style="font-weight:600">'+esc(al.nome_completo||'—')+'</div><div style="font-size:11px;color:var(--t3)">'+esc(al.numero_aluno||'')+'</div></td>'
               +'<td>'+(m._novo?'<span class="badge bin">Novo</span>':'<span class="badge bne">Renovação</span>')+'</td>'
               +'<td>'+(m.classe!=null?nomeClasse(m.classe):'—')+'</td>'
+              +'<td>'+badgeDossier((D.docs||{})[m.aluno_id])+'</td>'
               +'<td style="font-size:12px">'+(pagos.length?esc(pagos.join(' · ')):'—')+'</td>'
               +'<td style="font-size:12px;color:var(--t2)">'+esc(m.registado_por||'—')+'<div style="font-size:11px;color:var(--t3)">'+esc(m.data_matricula||'')+'</div></td>'
               +'<td style="text-align:right;white-space:nowrap">'+(podeAprovar
@@ -47989,6 +47997,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       +'<div class="wz-p" data-s="5" style="display:none">'
       +(cfg.topo5||'')
       +'<div id="in-resumo"></div>'
+      +(renov?'':('<div style="'+sec+'">Documentos</div>'
+      +'<div style="font-size:12px;color:var(--t2);margin-bottom:8px">PDF, JPG ou PNG, até 5 MB cada. Pode matricular agora e carregar o que falta depois, na ficha do aluno.</div>'
+      +docsInputs()))
       +'<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px"><input type="checkbox" id="in-pagar" checked data-p="in-pag" data-v="grid" data-n="none" onchange="document.getElementById(this.dataset.p).style.display=this.checked?this.dataset.v:this.dataset.n"> Registar agora o pagamento <span id="in-total" style="font-weight:800"></span></label>'
       +'<div id="in-pag" style="'+grid+'">'
       +campo('Canal', '<select id="in-canal" class="ffi"><option value="numerario">Numerário (Caixa)</option><option value="pos">POS / Multibanco</option><option value="transferencia">Transferência Bancária</option><option value="deposito">Depósito Bancário</option></select>')
@@ -48257,6 +48268,22 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
           }
         }
       }
+      /* documentos entregues */
+      var enviados=0, falhasDoc=[];
+      var inputs=Array.prototype.slice.call(document.querySelectorAll('#m-inscrever .doc-f'));
+      for(var di=0; di<inputs.length; di++){
+        var fl=inputs[di].files||[];
+        for(var fi=0; fi<fl.length; fi++){
+          var ficheiro=fl[fi];
+          if(ficheiro.size>DOC_MAX){ falhasDoc.push((ficheiro.name||'ficheiro')+' (maior que 5 MB)'); continue; }
+          try{ await docsGravar(ra.data.id, num, inputs[di].getAttribute('data-k'), ficheiro); enviados++; }
+          catch(e){ falhasDoc.push((ficheiro.name||'ficheiro')+': '+((e&&e.message)||e)); }
+        }
+      }
+      if(enviados) msg+=' · '+enviados+' documento(s) carregado(s)';
+      if(falhasDoc.length) msg+=' · não foi possível carregar: '+falhasDoc.join('; ');
+      var emFalta=docsEmFalta(await docsDoAluno(ra.data.id));
+      if(emFalta.length) msg+=' · dossier incompleto ('+emFalta.length+' por entregar)';
       /* contas do aluno e do encarregado: só quando a matrícula é aprovada */
       var contas=[];
       if(aprovaJa){ contas=await criarContasDoAluno(ra.data.id, encId); }
@@ -48338,6 +48365,54 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     else window.rRenovacoes();
   };
 
+  /* ── Parte 5: dossier de documentos do aluno ── */
+  var DOC_MAX=5*1024*1024;
+  var DOCS_PADRAO=[
+    {chave:'id_aluno', label:'Cédula pessoal, certidão de nascimento ou BI do aluno', obrigatorio:true},
+    {chave:'bi_encarregado', label:'BI do encarregado', obrigatorio:true},
+    {chave:'habilitacoes', label:'Certificado ou declaração de habilitações da classe anterior', obrigatorio:true},
+    {chave:'fotos', label:'2 fotografias tipo passe', obrigatorio:true},
+    {chave:'transferencia', label:'Ficha de transferência (se vem de outra escola)', obrigatorio:false},
+    {chave:'vacinas', label:'Boletim de vacinas', obrigatorio:false},
+    {chave:'nuit', label:'NUIT', obrigatorio:false},
+    {chave:'morada', label:'Comprovativo de morada', obrigatorio:false}
+  ];
+  function docsTipos(){ try{ var L=CONFIG.documentosExigidos; if(Array.isArray(L)&&L.length) return L; }catch(e){} return DOCS_PADRAO; }
+  function docsLabel(chave){ var d=docsTipos().find(function(x){ return x.chave===chave; }); return d?d.label:chave; }
+  function podeDocs(){ return ['gestor','director','secretario'].indexOf(papel())>=0; }
+  function docsInputs(){
+    return docsTipos().map(function(d){
+      return '<label style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--b);font-size:13px">'
+        +'<span>'+esc(d.label)+(d.obrigatorio?' <span style="color:var(--r)">*</span>':'')+'</span>'
+        +'<input type="file" class="doc-f" data-k="'+esc(d.chave)+'" accept=".pdf,.jpg,.jpeg,.png" multiple style="font-size:12px;max-width:190px"></label>';
+    }).join('')+'<div style="height:12px"></div>';
+  }
+  async function docsUpload(file, num){
+    if(window.TB && typeof window.TB.upload==='function') return await window.TB.upload(file, 'documentos/'+num);
+    var safe=String(file.name||'ficheiro').replace(/[^A-Za-z0-9._-]/g,'_');
+    var path=escId()+'/documentos/'+num+'/'+Date.now()+'_'+safe;
+    var r=await sb().storage.from('escola-ficheiros').upload(path, file, {upsert:false});
+    if(r.error) throw r.error;
+    return path;
+  }
+  async function docsGravar(alunoDbId, num, tipo, file){
+    var path=await docsUpload(file, num);
+    var r=await sb().from('documentos_aluno').insert({ escola_id:escId(), aluno_id:alunoDbId, tipo:tipo, nome_ficheiro:file.name||null, path:path,
+      mime:file.type||null, tamanho:file.size||null, ano:window.__anoActivo(), carregado_por:quem() });
+    if(r.error) throw r.error;
+  }
+  async function docsDoAluno(alunoDbId){
+    var r=await sb().from('documentos_aluno').select('id,tipo,nome_ficheiro,path,tamanho,criado_em,carregado_por').eq('escola_id',escId()).eq('aluno_id',alunoDbId).order('criado_em');
+    if(r.error) throw r.error;
+    var porTipo={}; (r.data||[]).forEach(function(d){ (porTipo[d.tipo]=porTipo[d.tipo]||[]).push(d); });
+    return porTipo;
+  }
+  function docsEmFalta(porTipo){ return docsTipos().filter(function(x){ return x.obrigatorio && !((porTipo||{})[x.chave]||[]).length; }); }
+  function badgeDossier(mapa){
+    var faltam=docsTipos().filter(function(x){ return x.obrigatorio && !(mapa||{})[x.chave]; });
+    if(!faltam.length) return '<span class="badge bok"><i class="ti ti-check"></i> Completo</span>';
+    return '<span class="badge bwn" title="'+esc(faltam.map(function(x){ return x.label; }).join(' · '))+'">Faltam '+faltam.length+'</span>';
+  }
   /* ── Aprovação da direcção: a inscrição/renovação só conta depois disto ── */
   async function criarContasDoAluno(alunoDbId, encDbId){
     var out=[];
@@ -48357,7 +48432,8 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     if(!podeAutorizar()){ t('Só o gestor ou o director aprovam'); return; }
     var m=(window.__renovPend||{})[id]; if(!m) return;
     var al=m.alunos||{}, NL=String.fromCharCode(10);
-    var faltam=[], aviso='';
+    var faltam=docsTipos().filter(function(x){ return x.obrigatorio && !((window.__renovDocs||{})[m.aluno_id]||{})[x.chave]; });
+    var aviso=faltam.length?(NL+NL+'Atenção: dossier incompleto — falta '+faltam.map(function(x){ return x.label; }).join(', ')+'.'):'';
     var contasAviso=m._novo?(NL+NL+'Ao aprovar são criadas as contas do aluno e do encarregado.'):'';
     if(!confirm('Aprovar a '+(m._novo?'matrícula':'renovação')+' de '+(al.nome_completo||'')+' para '+proximoAno()+'?'+aviso+contasAviso)) return;
     var r=await sb().from('matriculas').update({ estado:'activa', aprovado_por:quem(), aprovado_em:new Date().toISOString() }).eq('id',id).select('id');
@@ -48404,6 +48480,88 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       +'<button class="btn btn-p btn-sm" data-m="m-conta-enc" onclick="document.getElementById(this.dataset.m).remove()">Fechar</button></div></div></div>';
     var w=document.createElement('div'); w.innerHTML=html; document.body.appendChild(w.firstChild);
   }
+  /* Dossier na ficha do aluno (separador Documentos) */
+  window.__dossierRender=async function(localId){
+    var a=alunoLocal(localId), host=document.getElementById('dossier-aluno'); if(!a||!host) return;
+    if(!a._dbId||!sb()||!escId()){ host.innerHTML=''; return; }
+    var pedido=(window.__dossierPedido=(window.__dossierPedido||0)+1);
+    host.innerHTML='<div style="font-size:12px;color:var(--t2)">A carregar o dossier…</div>';
+    var porTipo; try{ porTipo=await docsDoAluno(a._dbId); }catch(e){ host.innerHTML='<div class="ib-box ib-am"><span>Não foi possível ler o dossier: '+esc((e&&e.message)||e)+'</span></div>'; return; }
+    if(pedido!==window.__dossierPedido) return;
+    var faltam=docsEmFalta(porTipo), gerir=podeDocs();
+    var html=faltam.length
+      ? '<div class="ib-box ib-am" style="margin-bottom:10px"><i class="ti ti-alert-triangle"></i><span>Dossier incompleto: falta '+faltam.map(function(x){ return esc(x.label); }).join(', ')+'.</span></div>'
+      : '<div class="ib-box ib-blue" style="margin-bottom:10px"><i class="ti ti-check"></i><span>Dossier completo.</span></div>';
+    html+=docsTipos().map(function(x){
+      var lst=porTipo[x.chave]||[];
+      var linhas=lst.map(function(d){
+        var kb=d.tamanho?(Math.round(d.tamanho/1024)+' KB'):'';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--t2);padding:3px 0">'
+          +'<span><i class="ti ti-file"></i> '+esc(d.nome_ficheiro||'ficheiro')+(kb?(' · '+kb):'')+(d.carregado_por?(' · '+esc(d.carregado_por)):'')+'</span>'
+          +'<span style="display:flex;gap:6px"><button class="btn btn-g btn-sm" data-i="'+esc(d.id)+'" onclick="window.__dossierVer(this.dataset.i)"><i class="ti ti-eye"></i> Ver</button>'
+          +(gerir?('<button class="btn btn-re btn-sm" data-i="'+esc(d.id)+'" onclick="window.__dossierApagar(this.dataset.i)"><i class="ti ti-trash"></i></button>'):'')+'</span></div>';
+      }).join('');
+      return '<div style="padding:9px 0;border-bottom:1px solid var(--b)">'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+        +'<span style="font-size:13px;font-weight:600">'+esc(x.label)+(x.obrigatorio?' <span style="color:var(--r)">*</span>':'')+'</span>'
+        +(lst.length?'<span class="badge bok">Entregue</span>':'<span class="badge '+(x.obrigatorio?'ber':'bwn')+'">'+(x.obrigatorio?'Em falta':'Opcional')+'</span>')+'</div>'
+        +linhas
+        +(gerir?('<div style="margin-top:6px"><input type="file" id="dos-f-'+esc(x.chave)+'" data-k="'+esc(x.chave)+'" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="window.__dossierEnviar(this)">'
+          +'<button class="btn btn-g btn-sm" data-f="dos-f-'+esc(x.chave)+'" onclick="document.getElementById(this.dataset.f).click()"><i class="ti ti-upload"></i> '+(lst.length?'Carregar outro':'Carregar')+'</button></div>'):'')
+        +'</div>';
+    }).join('');
+    host.innerHTML=html;
+  };
+  window.__dossierVer=async function(id){
+    var r=await sb().from('documentos_aluno').select('path').eq('id',id).single();
+    if(r.error||!r.data){ t('Documento não encontrado'); return; }
+    var s=await sb().storage.from('escola-ficheiros').createSignedUrl(r.data.path, 3600);
+    if(s.error||!s.data){ t('Não foi possível abrir o documento'); return; }
+    window.open(s.data.signedUrl, '_blank');
+  };
+  window.__dossierApagar=async function(id){
+    if(!podeDocs()){ t('Sem permissão'); return; }
+    if(!confirm('Apagar este documento do dossier?')) return;
+    var r=await sb().from('documentos_aluno').select('path,tipo').eq('id',id).single();
+    if(r.error||!r.data){ t('Documento não encontrado'); return; }
+    var d=await sb().from('documentos_aluno').delete().eq('id',id);
+    if(d.error){ t('Erro ao apagar: '+d.error.message); return; }
+    try{ await sb().storage.from('escola-ficheiros').remove([r.data.path]); }catch(e){}
+    try{ if(typeof logAudit==='function') logAudit('DOCUMENTO_APAGADO', docsLabel(r.data.tipo), 'Documento removido do dossier do aluno'); }catch(e){}
+    t('Documento apagado');
+    window.__dossierRender(window.__dossierAluno);
+  };
+  window.__dossierEnviar=async function(input){
+    if(!podeDocs()){ t('Sem permissão'); return; }
+    var a=alunoLocal(window.__dossierAluno), f=(input.files||[])[0]; if(!a||!f) return;
+    if(f.size>DOC_MAX){ t('O ficheiro tem mais de 5 MB'); input.value=''; return; }
+    t('A carregar…');
+    try{ await docsGravar(a._dbId, a.num, input.getAttribute('data-k'), f); }
+    catch(e){ t('Erro ao carregar: '+((e&&e.message)||e)); input.value=''; return; }
+    try{ if(typeof logAudit==='function') logAudit('DOCUMENTO_CARREGADO', a.nome+' ('+a.num+')', docsLabel(input.getAttribute('data-k'))); }catch(e){}
+    input.value='';
+    t('Documento carregado');
+    window.__dossierRender(window.__dossierAluno);
+  };
+  function colocarDossier(id){
+    var alvo=null, nos=document.querySelectorAll('#ap-dc-emitir div');
+    for(var i=0;i<nos.length;i++){ if(/Documentos Entregues/.test(nos[i].textContent||'') && !nos[i].children.length){ alvo=nos[i]; break; } }
+    if(!alvo) return;
+    var box=document.getElementById('dossier-aluno');
+    if(!box){ box=document.createElement('div'); box.id='dossier-aluno'; }
+    if(alvo.nextSibling!==box) alvo.parentNode.insertBefore(box, alvo.nextSibling);
+    window.__dossierAluno=id;
+    window.__dossierRender(id);
+  }
+  try{
+    if(typeof openAluno==='function' && !window.__dossierHook){
+      window.__dossierHook=true;
+      var _openAl=openAluno;
+      openAluno=function(id){ var r=_openAl.apply(this, arguments); try{ setTimeout(function(){ colocarDossier(id); }, 400); }catch(e){} return r; };
+      window.openAluno=openAluno;
+    }
+  }catch(e){}
+
   window.__renovAbrirFechar=function(){
     if(['gestor','director'].indexOf(papel())<0){ t('Só o gestor ou o director podem abrir ou fechar'); return; }
     var fech=fechado();
