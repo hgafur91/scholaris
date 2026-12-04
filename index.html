@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.288</span>
+    <span class="logo-ver">v6.289</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45368,6 +45368,9 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var d=(typeof docData==='function')?docData():{escola:'Colégio iQRA',subNome:'',hoje:new Date().toLocaleDateString('pt-PT'),ano:anoLectivo(),nuit:'',morada:'',telefone:''};
     var e=estadoPr(pr), base=baseDe(a,pr), multa=(comMulta&&e.t==='divida')?e.multa:0;
     var extraV=(extra&&Number(extra.valor))||0, total=base+multa+extraV;
+    /* v6.309: factura já emitida → valores gravados na emissão (a 2.ª via é igual à 1.ª) */
+    if(f && f.numero && f.valor_total!=null){ var _mg=Number(f.valor_multa)||0; base=Number(f.valor_base)||0; if(extraV){ extraV=Math.min(extraV,_mg); multa=_mg-extraV; } else { multa=_mg; } total=Number(f.valor_total)||(base+multa+extraV); }
+    var dataF=(f&&f.emitida_em)?new Date(f.emitida_em).toLocaleDateString('pt-PT'):d.hoje;
     /* v6.189: sem pró-forma — o mês por vencer é factura normal, com data de vencimento */
     var proforma=false, porVencer=(e.t==='vencer'), ano=anoLectivo(), mesNome=MESES[mes1-1]||('Mês '+mes1);
     var numero=proforma?'PRÓ-FORMA':(f&&f.numero)||'';
@@ -45381,7 +45384,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     function mzF(n){ try{ return (Math.round((Number(n)||0)*100)/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}); }catch(e){ return String(n||0); } }
     var telF = '';
     try{ var eo=(typeof ENCS!=='undefined')?ENCS.find(function(x){ return x.num===a.enc; }):null; telF=(eo&&(eo.tel||eo.telefone||eo.contacto))||a.etel||a.encTel||''; }catch(er){}
-    var cabF = window.__docCabecalho('FACTURA', numero||'—', 'Data: '+d.hoje+' · Vence: '+venc)
+    var cabF = window.__docCabecalho('FACTURA', numero||'—', 'Data: '+dataF+' · Vence: '+venc)
       .replace('<div class="dir">', '<div class="dir"><div class="rm-via">%%VIA%%</div>');
     var linF = [['Propina de '+mesNome+' de '+ano, base]];
     if(multa) linF.push(['Multa de atraso'+(pct?(' ('+pct+' %)'):''), multa]);
@@ -52554,6 +52557,57 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   window.__abrirInscritoOutroAno=function(alunoId){
     if(alunoId) return window.__perfilInscrito(alunoId);
     try{ window.__renovTab='novos'; go('renovacoes'); }catch(e){}
+  };
+})();
+</script>
+<script>
+/* ═══ v6.289 — RELATÓRIO FINANCEIRO, PONTOS 1 e 4 ════════════════════════════
+   1) Pagamento confirmado: só o director ou o gestor o estornam (a base recusa
+      aos outros — gatilho trg_pagamento_confirmado). Aqui avisa-se ANTES, para o
+      ecrã não mostrar «estornado» quando o servidor não deixou.
+   4) Dashboards (Painel Principal, Dashboard Financeiro, Painel Executivo) usam a
+      receita única: só pagamentos CONFIRMADOS do ano em vista; os «por confirmar»
+      aparecem à parte. As despesas já são só do ano em vista (v6.306). ═════════ */
+(function(){
+  if(window.__fin1a4) return; window.__fin1a4=true;
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function direccao(){ return ['gestor','director'].indexOf(papel())>=0; }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+
+  /* 1) estorno de pagamento confirmado */
+  var _est=window.estornarPagamento;
+  if(typeof _est==='function'){
+    window.estornarPagamento=function(pagId){
+      var pag=null; try{ pag=(PAGAMENTOS||[]).find(function(p){ return p.id===pagId; })||null; }catch(e){}
+      if(pag && pag.estado==='confirmado' && !direccao()){ t('Este pagamento já está confirmado: só o director ou o gestor o podem estornar.'); return; }
+      return _est.apply(this, arguments);
+    };
+  }
+
+  /* 4) totais dos dashboards = receita única */
+  window.__finTotais=function(){
+    var r=(typeof window.__receita==='function')?window.__receita():{total:0,aConfirmar:0};
+    var D=(typeof DESPESAS_REG!=='undefined'&&Array.isArray(DESPESAS_REG))?DESPESAS_REG:[];
+    var saidas=D.reduce(function(s,d){ return s+(Number(d.valor)||0); },0);
+    var entradas=Number(r.total)||0;
+    return { entradas:entradas, entradasConf:entradas, entradasPorConf:Number(r.aConfirmar)||0, saidas:saidas, saldo:entradas-saidas };
+  };
+  window.__fixReceitaCard=function(){
+    try{
+      if(typeof window.__receita!=='function') return;
+      var r=window.__receita(), mm=new Date().getMonth()+1, ano=r.ano||new Date().getFullYear();
+      var noMes=(new Date().getFullYear()===ano && r.porMes && r.porMes[mm])?r.porMes[mm].total:0;
+      var cards=document.querySelectorAll('#dash-stats .sc');
+      for(var i=0;i<cards.length;i++){
+        var lbl=cards[i].querySelector('.sc-lbl');
+        if(lbl && /Receita MZM/.test(lbl.textContent)){
+          var val=cards[i].querySelector('.sc-val'), sub=cards[i].querySelector('.sc-sub');
+          if(val) val.textContent=Math.round(noMes).toLocaleString('pt-PT');
+          if(sub) sub.textContent='Confirmados este mês'+(r.aConfirmar?(' · '+Math.round(r.aConfirmar).toLocaleString('pt-PT')+' por confirmar'):'');
+          return;
+        }
+      }
+    }catch(e){}
   };
 })();
 </script>
