@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.286</span>
+    <span class="logo-ver">v6.287</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -47631,7 +47631,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
             var faltam=m.isenta_matricula?[]:['matricula'].filter(function(tp){ return !(PG[al.numero_aluno]||{})[tp]; });
             window.__renovPagarCtx=window.__renovPagarCtx||{};
             window.__renovPagarCtx[al.numero_aluno]={ num:al.numero_aluno, nome:al.nome_completo, classe:m.classe, tipos:faltam, alunoId:null, origem:'renovacoes' };
-            return '<tr><td style="font-weight:600">'+esc(al.nome_completo||'—')+'</td><td>'+esc(al.numero_aluno||'—')+'</td><td>'+(m.classe!=null?nomeClasse(m.classe):'—')+'</td>'
+            return '<tr><td style="font-weight:600">'+'<a href="#" style="color:var(--a)" data-a="'+esc(m.aluno_id)+'" onclick="event.preventDefault();window.__perfilInscrito(this.dataset.a)">'+esc(al.nome_completo||'—')+'</a>'+'</td><td>'+esc(al.numero_aluno||'—')+'</td><td>'+(m.classe!=null?nomeClasse(m.classe):'—')+'</td>'
               +'<td>'+(m.estado==='pendente'?'<span class="badge bwn">Por aprovar</span>':'<span class="badge bok">Aprovado</span>')+'</td>'
               +'<td>'+(m.isenta_matricula?'<span class="badge bok">Isenta · campanha</span>':estadoPag(PG,al.numero_aluno,'matricula'))+'</td>'
               +'<td style="text-align:right;white-space:nowrap"><button class="btn btn-g btn-sm" title="Termo de Responsabilidade e Plano de Pagamento" data-a="'+esc(m.aluno_id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button> '+((faltam.length&&!fech)?('<button class="btn btn-p btn-sm" data-n="'+esc(al.numero_aluno)+'" onclick="window.__renovPagarAbrir(this.dataset.n)"><i class="ti ti-cash"></i> Registar pagamento</button>'):'')+'</td></tr>'; }).join('')
@@ -52220,7 +52220,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
         if(nome.toLowerCase().indexOf(s)<0 && num.toLowerCase().indexOf(s)<0) return;
         vistos[m.aluno_id]=true;
         var ano=anoDe(m.ano_lectivo_id);
-        extra.push('<div class="sr-item" onclick="window.__abrirInscritoOutroAno();closeSR()">'
+        extra.push('<div class="sr-item" data-a="'+esc(m.aluno_id)+'" onclick="window.__abrirInscritoOutroAno(this.dataset.a);closeSR()">'
           +'<div style="width:34px;height:34px;border-radius:10px;background:#06b6d418;color:#06b6d4;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0">'+esc(nome.trim().split(/\s+/).slice(0,2).map(function(x){return x.charAt(0).toUpperCase();}).join(''))+'</div>'
           +'<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;color:var(--t)">'+esc(nome)+'</div>'
           +'<div style="font-size:11px;color:var(--t2);font-family:var(--fm)">'+esc(num)+' · '+(m.classe?esc(m.classe)+'.ª classe · ':'')+'inscrito para '+esc(ano||'outro ano')+(m.estado==='pendente'?' · por aprovar':'')+'</div></div>'
@@ -52231,6 +52231,171 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       box.innerHTML=(vazio?'':box.innerHTML)+extra.slice(0,20).join('');
       box.classList.add('open');
     });
+  };
+})();
+</script>
+<script>
+/* ═══ v6.287 — PERFIL DO INSCRITO (aluno só com matrícula noutro ano) ══════
+   Um novo inscrito para o ano seguinte não está em ALUNOS (o ano em vista),
+   por isso não tem a ficha normal. Este perfil lê-o directamente da base:
+   dados pessoais (editáveis pela secretaria/direcção), encarregado,
+   inscrição, pagamentos e documentos. Não o mete em ALUNOS — as contas do
+   ano em vista ficam intactas. ══════════════════════════════════════════ */
+(function(){
+  if(window.__perfilInscritoOK) return; window.__perfilInscritoOK=true;
+  var EDITAM=['gestor','director','dir-pedagogico','dir-ciclo','secretario'];
+  var VER=EDITAM.concat(['gestor-financeiro']);
+  var ESTADO_PAG={confirmado:['bok','Confirmado'],pendente:['bwn','Por confirmar'],por_confirmar:['bwn','Por confirmar'],estornado:['ber','Estornado'],anulado:['ber','Anulado']};
+  var TIPO_PAG={inscricao:'Inscrição',matricula:'Inscrição e matrícula',renovacao:'Renovação',propina:'Propina'};
+  var atual=null;
+  function sb(){ return window._supabase; }
+  function eid(){ return window._escolaId; }
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function quem(){ try{ return (curUser&&curUser.nome)||''; }catch(e){ return ''; } }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mz(v){ return (Math.round(Number(v)||0)).toLocaleString('pt-PT')+' MZM'; }
+  function dataPT(d){ if(!d) return '—'; var p=String(d).slice(0,10).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):String(d); }
+  function classeTxt(c){ if(c==null||c==='') return '—'; if(String(c)==='0'||/pre/i.test(c)) return 'Pré'; return c+'.ª classe'; }
+  function anoDe(id){ var r=(window.__ANOS||[]).find(function(x){ return x.id===id; }); return r?parseInt(r.ano,10):null; }
+  function generoTxt(g){ return g==='M'||g==='Masculino'?'Masculino':(g==='F'||g==='Feminino'?'Feminino':'—'); }
+  function iniciais(n){ return String(n||'?').trim().split(/\s+/).slice(0,2).map(function(x){ return x.charAt(0).toUpperCase(); }).join(''); }
+  function linha(l,v){ return '<div class="ir"><span class="il">'+esc(l)+'</span><span class="iv">'+esc(v==null||v===''?'—':v)+'</span></div>'; }
+  function fechar(){ var m=document.getElementById('m-perfil-inscrito'); if(m) m.remove(); atual=null; }
+  window.__perfilInscritoFechar=fechar;
+
+  async function dados(alunoId){
+    var q=await Promise.all([
+      sb().from('alunos').select('id,numero_aluno,nome_completo,data_nascimento,genero,bi_numero,naturalidade,encarregado_nome,encarregado_tel,encarregado_email,ativo').eq('escola_id',eid()).eq('id',alunoId).maybeSingle(),
+      sb().from('matriculas').select('id,ano_lectivo_id,classe,grupo,estado,data_matricula,registado_por,aprovado_por,aprovado_em,isenta_matricula,isenta_renovacao,modalidade_pagamento,turmas(nome)').eq('escola_id',eid()).eq('aluno_id',alunoId).order('created_at',{ascending:false})
+    ]);
+    if(q[0].error) throw q[0].error;
+    if(!q[0].data) throw new Error('Aluno não encontrado');
+    if(q[1].error) throw q[1].error;
+    var al=q[0].data, pags=[], docs=null;
+    var rp=await sb().from('pagamentos').select('pag_id,tipo,valor_total,data_pag,canal,estado,recibo_num,ano').eq('escola_id',eid()).eq('aluno_num',al.numero_aluno).order('data_pag',{ascending:false});
+    if(rp.error) console.warn('[perfil inscrito] pagamentos:', rp.error.message); else pags=rp.data||[];
+    var rd=await sb().from('documentos_aluno').select('id,tipo,nome_ficheiro,criado_em').eq('escola_id',eid()).eq('aluno_id',alunoId).order('criado_em');
+    if(!rd.error) docs=rd.data||[];   /* sem tabela de documentos nesta escola → secção escondida */
+    return { al:al, mats:q[1].data||[], pags:pags, docs:docs };
+  }
+
+  function seccaoDados(al, podeEditar){
+    return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-id"></i> Dados pessoais</span>'
+      +(podeEditar?'<button class="btn btn-g btn-sm" onclick="window.__perfilInscritoEditar()"><i class="ti ti-edit"></i> Editar</button>':'')+'</div>'
+      +'<div class="cb">'+linha('Nome',al.nome_completo)+linha('Data de nascimento',dataPT(al.data_nascimento))+linha('Género',generoTxt(al.genero))
+      +linha('BI / Cédula',al.bi_numero)+linha('Naturalidade',al.naturalidade)+'</div></div>'
+      +'<div class="card"><div class="ch"><span class="ct"><i class="ti ti-user-heart"></i> Encarregado</span></div>'
+      +'<div class="cb">'+linha('Nome',al.encarregado_nome)+linha('Telefone',al.encarregado_tel)+linha('Email',al.encarregado_email)+'</div></div>';
+  }
+  function seccaoInscricao(mats){
+    var linhas=mats.map(function(m){
+      var est=m.estado==='pendente'?'<span class="badge bwn">Por aprovar</span>':(m.estado==='rejeitada'?'<span class="badge ber">Rejeitada</span>':'<span class="badge bok">Aprovada</span>');
+      var isen=[m.isenta_matricula?'matrícula':'',m.isenta_renovacao?'renovação':''].filter(Boolean).join(' e ');
+      return '<tr><td style="font-weight:700">'+esc(anoDe(m.ano_lectivo_id)||'—')+'</td><td>'+esc(classeTxt(m.classe))+(m.grupo?(' · '+esc(m.grupo)):'')+'</td>'
+        +'<td>'+esc((m.turmas&&m.turmas.nome)||'Sem turma')+'</td><td>'+est+'</td>'
+        +'<td style="font-size:12px;color:var(--t2)">'+esc(dataPT(m.data_matricula))+(m.registado_por?(' · por '+esc(m.registado_por)):'')+(isen?('<div>Isenta de '+esc(isen)+'</div>'):'')+'</td></tr>';
+    }).join('');
+    return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-school"></i> Inscrição</span></div><div class="tw"><table><thead><tr><th>Ano</th><th>Classe</th><th>Turma</th><th>Estado</th><th>Registo</th></tr></thead><tbody>'
+      +(linhas||'<tr><td colspan="5" style="text-align:center;color:var(--t3);padding:14px">Sem matrículas.</td></tr>')+'</tbody></table></div></div>';
+  }
+  function seccaoPagamentos(pags){
+    var linhas=pags.map(function(p){
+      var e=ESTADO_PAG[p.estado]||['bin',p.estado||'—'];
+      return '<tr><td>'+esc(dataPT(p.data_pag))+'</td><td>'+esc(TIPO_PAG[p.tipo]||p.tipo||'—')+(p.ano?(' '+esc(p.ano)):'')+'</td><td style="text-align:right;font-weight:700">'+esc(mz(p.valor_total))+'</td>'
+        +'<td><span class="badge '+e[0]+'">'+esc(e[1])+'</span></td><td style="font-size:12px;color:var(--t2)">'+esc(p.recibo_num||'—')+'</td></tr>';
+    }).join('');
+    return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-cash"></i> Pagamentos</span></div><div class="tw"><table><thead><tr><th>Data</th><th>Tipo</th><th style="text-align:right">Valor</th><th>Estado</th><th>Recibo</th></tr></thead><tbody>'
+      +(linhas||'<tr><td colspan="5" style="text-align:center;color:var(--t3);padding:14px">Ainda não há pagamentos registados.</td></tr>')+'</tbody></table></div></div>';
+  }
+  function seccaoDocs(docs){
+    if(docs===null) return '';
+    var podeVer=typeof window.__dossierVer==='function';
+    var linhas=docs.map(function(d){
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--b);font-size:13px">'
+        +'<span><i class="ti ti-file"></i> '+esc(d.nome_ficheiro||d.tipo||'documento')+' <span style="color:var(--t3);font-size:11px">· '+esc(dataPT(d.criado_em))+'</span></span>'
+        +(podeVer?('<button class="btn btn-g btn-sm" data-i="'+esc(d.id)+'" onclick="window.__dossierVer(this.dataset.i)"><i class="ti ti-eye"></i> Ver</button>'):'')+'</div>';
+    }).join('');
+    return '<div class="card"><div class="ch"><span class="ct"><i class="ti ti-folder"></i> Documentos</span><span style="font-size:11px;color:var(--t3)">'+docs.length+'</span></div>'
+      +'<div class="cb">'+(linhas||'<div style="color:var(--t3);font-size:13px;padding:6px 0">Nenhum documento carregado.</div>')+'</div></div>';
+  }
+
+  function render(D){
+    var al=D.al, m0=D.mats.find(function(m){ return m.estado!=='rejeitada'; })||D.mats[0]||{};
+    var ano=anoDe(m0.ano_lectivo_id), podeEditar=EDITAM.indexOf(papel())>=0;
+    var badge=m0.estado==='pendente'?'<span class="badge bwn">Inscrição por aprovar</span>':'<span class="badge bok">Inscrição aprovada</span>';
+    var termo=typeof window.__termoPlano==='function'?('<button class="btn btn-g btn-sm" data-a="'+esc(al.id)+'" onclick="window.__termoPlano(this.dataset.a)"><i class="ti ti-file-text"></i> Termo</button>'):'';
+    var html='<div id="m-perfil-inscrito" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99990;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto" onclick="if(event.target===this)window.__perfilInscritoFechar()">'
+      +'<div style="background:var(--bg,var(--card));border:1px solid var(--b);border-radius:18px;padding:20px;width:860px;max-width:100%">'
+      +'<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:16px">'
+      +'<div style="width:72px;height:72px;border-radius:16px;background:#06b6d418;color:#06b6d4;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0">'+esc(iniciais(al.nome_completo))+'</div>'
+      +'<div style="flex:1;min-width:200px"><div style="font-size:20px;font-weight:800;color:var(--t)">'+esc(al.nome_completo||'—')+'</div>'
+      +'<div style="font-size:12px;color:var(--t2);font-family:var(--fm);margin:2px 0 6px">'+esc(al.numero_aluno||'—')+' · '+esc(classeTxt(m0.classe))+(ano?(' em '+esc(ano)):'')+'</div>'
+      +'<span class="badge bin">Novo inscrito'+(ano?(' '+esc(ano)):'')+'</span> '+badge+'</div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+termo
+      +'<button class="btn btn-g btn-sm" onclick="window.__perfilInscritoFechar();window.__renovTab=\'novos\';go(\'renovacoes\')"><i class="ti ti-user-check"></i> Inscrições</button>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__perfilInscritoFechar()" title="Fechar"><i class="ti ti-x"></i></button></div></div>'
+      +'<div class="ib-box ib-blue" style="margin-bottom:14px;font-size:12px"><i class="ti ti-info-circle"></i> Este aluno só está inscrito para '+esc(ano||'outro ano')+'. As notas, faltas, turma e propinas aparecem quando esse ano lectivo começar. Pagamentos, aprovação e documentos tratam-se em Renovações e Inscrições.</div>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">'+seccaoDados(al,podeEditar)+'</div>'
+      +'<div style="display:grid;gap:14px;margin-top:14px">'+seccaoInscricao(D.mats)+seccaoPagamentos(D.pags)+seccaoDocs(D.docs)+'</div>'
+      +'</div></div>';
+    var old=document.getElementById('m-perfil-inscrito'); if(old) old.remove();
+    document.body.insertAdjacentHTML('beforeend', html);
+  }
+
+  window.__perfilInscrito=async function(alunoId){
+    if(VER.indexOf(papel())<0){ t('Acesso restrito à secretaria, gestão financeira e direcção'); return; }
+    if(!alunoId || !sb() || !eid()){ t('Aluno não encontrado'); return; }
+    var D; try{ D=await dados(alunoId); }catch(e){ t('Não foi possível abrir o perfil: '+((e&&e.message)||e)); return; }
+    atual=D; render(D);
+  };
+
+  /* ── Editar dados pessoais e encarregado ── */
+  function campo(id,l,v,tipo){ return '<div><div class="fl">'+esc(l)+'</div><input id="'+id+'" class="ffi" type="'+(tipo||'text')+'" value="'+esc(v||'')+'"></div>'; }
+  window.__perfilInscritoEditar=function(){
+    if(!atual) return;
+    if(EDITAM.indexOf(papel())<0){ t('Sem permissão para editar'); return; }
+    var al=atual.al, g=(al.genero==='Masculino'?'M':al.genero==='Feminino'?'F':al.genero)||'';
+    var html='<div id="m-perfil-inscrito-ed" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99996;display:flex;align-items:center;justify-content:center;padding:12px" onclick="if(event.target===this)this.remove()">'
+      +'<div style="background:var(--card);border:1px solid var(--b);border-radius:16px;padding:20px;width:560px;max-width:100%;max-height:92vh;overflow:auto">'
+      +'<h3 style="margin:0 0 12px;font-size:17px">Editar dados — '+esc(al.numero_aluno||'')+'</h3>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">'
+      +campo('pi-nome','Nome completo',al.nome_completo)+campo('pi-nasc','Data de nascimento',al.data_nascimento,'date')
+      +'<div><div class="fl">Género</div><select id="pi-gen" class="ffi"><option value="">—</option><option value="M"'+(g==='M'?' selected':'')+'>Masculino</option><option value="F"'+(g==='F'?' selected':'')+'>Feminino</option></select></div>'
+      +campo('pi-bi','BI / Cédula',al.bi_numero)+campo('pi-nat','Naturalidade',al.naturalidade)
+      +campo('pi-enc','Nome do encarregado',al.encarregado_nome)+campo('pi-tel','Telefone do encarregado',al.encarregado_tel,'tel')+campo('pi-mail','Email do encarregado',al.encarregado_email,'email')
+      +'</div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">'
+      +'<button class="btn btn-g" onclick="document.getElementById(\'m-perfil-inscrito-ed\').remove()">Cancelar</button>'
+      +'<button class="btn btn-p" id="pi-go" onclick="window.__perfilInscritoGravar()"><i class="ti ti-device-floppy"></i> Gravar</button></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+  };
+  function val(id){ return String((document.getElementById(id)||{}).value||'').trim(); }
+  window.__perfilInscritoGravar=async function(){
+    if(!atual) return;
+    if(EDITAM.indexOf(papel())<0){ t('Sem permissão para editar'); return; }
+    var nome=val('pi-nome'), nasc=val('pi-nasc'), mail=val('pi-mail'), tel=val('pi-tel');
+    if(nome.length<3){ t('Indique o nome completo'); return; }
+    if(nasc && nasc>new Date().toISOString().slice(0,10)){ t('A data de nascimento não pode ser no futuro'); return; }
+    if(mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)){ t('O email do encarregado não é válido'); return; }
+    if(tel && !/^[+\d][\d\s-]{6,}$/.test(tel)){ t('O telefone do encarregado não é válido'); return; }
+    var row={ nome_completo:nome, data_nascimento:nasc||null, genero:val('pi-gen')||null, bi_numero:val('pi-bi')||null, naturalidade:val('pi-nat')||null,
+      encarregado_nome:val('pi-enc')||null, encarregado_tel:tel||null, encarregado_email:mail||null };
+    var go=document.getElementById('pi-go'); if(go){ go.disabled=true; go.style.opacity=.5; }
+    var r=await sb().from('alunos').update(row).eq('escola_id',eid()).eq('id',atual.al.id).select('id');
+    if(r.error || !(r.data||[]).length){
+      if(go){ go.disabled=false; go.style.opacity=1; }
+      t('Não foi gravado: '+((r.error&&r.error.message)||'sem permissão')); return;
+    }
+    try{ if(typeof logAudit==='function') logAudit('ALUNO_EDITADO', nome+' ('+(atual.al.numero_aluno||'')+')', 'Dados do novo inscrito actualizados por '+quem()); }catch(e){}
+    var ed=document.getElementById('m-perfil-inscrito-ed'); if(ed) ed.remove();
+    t('Dados gravados');
+    window.__perfilInscrito(atual.al.id);
+  };
+
+  /* A pesquisa do topo e a lista de novos inscritos abrem este perfil */
+  window.__abrirInscritoOutroAno=function(alunoId){
+    if(alunoId) return window.__perfilInscrito(alunoId);
+    try{ window.__renovTab='novos'; go('renovacoes'); }catch(e){}
   };
 })();
 </script>
