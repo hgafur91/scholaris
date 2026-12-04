@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.285</span>
+    <span class="logo-ver">v6.286</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -52171,6 +52171,66 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   window.processarExtracto=function(){
     try{ if(typeof closeM==='function') closeM('m-upload-extracto'); }catch(e){}
     if(typeof toast==='function') toast('Esta função foi desligada. Use a Reconciliação Bancária (exige referência e valor iguais).');
+  };
+})();
+</script>
+<script>
+/* ═══ v6.286 — PESQUISA ENCONTRA OS INSCRITOS DE OUTRO ANO ═══════════════
+   Um aluno inscrito só para o ano seguinte (ex.: novo inscrito para 2027)
+   não entra em ALUNOS do ano em vista; a pesquisa do topo passa a mostrá-lo
+   e leva a Renovações e Inscrições. ═════════════════════════════════════ */
+(function(){
+  if(window.__srchOutroAno) return; window.__srchOutroAno=true;
+  var base=window.gSearch; if(typeof base!=='function') return;
+  var CACHE=null, A_CARREGAR=null, ultimoQ='';
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function anoDe(id){ var r=(window.__ANOS||[]).find(function(x){ return x.id===id; }); return r?parseInt(r.ano,10):null; }
+  function carregar(){
+    if(CACHE) return Promise.resolve(CACHE);
+    if(A_CARREGAR) return A_CARREGAR;
+    var sb=window._supabase, eid=window._escolaId;
+    if(!sb || !eid || eid==='escola_demo') return Promise.resolve([]);
+    A_CARREGAR=sb.from('matriculas').select('aluno_id,ano_lectivo_id,classe,estado,alunos(numero_aluno,nome_completo,ativo)')
+      .eq('escola_id',eid).neq('estado','rejeitada')
+      .then(function(r){
+        A_CARREGAR=null;
+        if(r.error){ console.warn('[pesquisa] inscritos de outro ano:', r.error.message); return []; }
+        CACHE=r.data||[]; setTimeout(function(){ CACHE=null; }, 120000);
+        return CACHE;
+      }, function(e){ A_CARREGAR=null; console.warn('[pesquisa]', e); return []; });
+    return A_CARREGAR;
+  }
+  window.__abrirInscritoOutroAno=function(){
+    try{ window.__renovTab='novos'; go('renovacoes'); }catch(e){ if(typeof toast==='function') toast('Abra Renovações e Inscrições'); }
+  };
+  window.gSearch=function(q){
+    base.apply(this, arguments);
+    ultimoQ=q;
+    if(!q || q.length<2) return;
+    carregar().then(function(mats){
+      if(ultimoQ!==q || !mats.length) return;
+      var box=document.getElementById('sr'); if(!box) return;
+      var s=String(q).toLowerCase(), vista=(typeof window.__anoVistaId==='function')?window.__anoVistaId():null;
+      var naLista={}; (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){ if(a._dbId) naLista[a._dbId]=true; });
+      var vistos={}, extra=[];
+      mats.forEach(function(m){
+        var al=m.alunos; if(!al || al.ativo===false || naLista[m.aluno_id] || vistos[m.aluno_id]) return;
+        if(vista && m.ano_lectivo_id===vista) return;
+        var nome=String(al.nome_completo||''), num=String(al.numero_aluno||'');
+        if(nome.toLowerCase().indexOf(s)<0 && num.toLowerCase().indexOf(s)<0) return;
+        vistos[m.aluno_id]=true;
+        var ano=anoDe(m.ano_lectivo_id);
+        extra.push('<div class="sr-item" onclick="window.__abrirInscritoOutroAno();closeSR()">'
+          +'<div style="width:34px;height:34px;border-radius:10px;background:#06b6d418;color:#06b6d4;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0">'+esc(nome.trim().split(/\s+/).slice(0,2).map(function(x){return x.charAt(0).toUpperCase();}).join(''))+'</div>'
+          +'<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;color:var(--t)">'+esc(nome)+'</div>'
+          +'<div style="font-size:11px;color:var(--t2);font-family:var(--fm)">'+esc(num)+' · '+(m.classe?esc(m.classe)+'.ª classe · ':'')+'inscrito para '+esc(ano||'outro ano')+(m.estado==='pendente'?' · por aprovar':'')+'</div></div>'
+          +'<span class="sr-badge" style="background:#06b6d418;color:#06b6d4">Inscrito '+esc(ano||'')+'</span></div>');
+      });
+      if(!extra.length) return;
+      var vazio=/Sem resultados\./.test(box.textContent) && !box.querySelector('.sr-item');
+      box.innerHTML=(vazio?'':box.innerHTML)+extra.slice(0,20).join('');
+      box.classList.add('open');
+    });
   };
 })();
 </script>
