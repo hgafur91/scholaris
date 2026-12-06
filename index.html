@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.290</span>
+    <span class="logo-ver">v6.291</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -32730,8 +32730,7 @@ window.renderBalanceteRange=function(mIni,mFim){
       {id:'fg-folha', lbl:'Folha de Salários', ic:'ti-users', go:'folha-salarios'}
     ]},
     {id:'fg-cobranca', lbl:'Cobrança', ic:'ti-alert-circle', itens:[
-      {id:'fg-dividas', lbl:'Dívidas', ic:'ti-report-money', go:'dividas'},
-      {id:'fg-multas', lbl:'Multas de Atraso', ic:'ti-cash-off', go:'multas'}
+      {id:'fg-dividas', lbl:'Dívidas', ic:'ti-report-money', go:'dividas'}
     ]},
     {id:'fg-relatorios', lbl:'Relatórios', ic:'ti-chart-histogram', itens:[
       {id:'fg-relexp', lbl:'Exportar Relatórios', ic:'ti-file-export', go:'relatorios-exp'},
@@ -32758,7 +32757,6 @@ window.renderBalanceteRange=function(mIni,mFim){
     ]},
     {id:'fg-cobranca', lbl:'Cobrança', ic:'ti-alert-circle', itens:[
       {id:'fg-dividas', lbl:'Dívidas', ic:'ti-report-money', go:'dividas'},
-      {id:'fg-multas', lbl:'Multas de Atraso', ic:'ti-cash-off', go:'multas'},
       {id:'fg-extracto', lbl:'Extracto de Alunos', ic:'ti-receipt', go:'extracto-escola'}
     ]}
   ];
@@ -53028,6 +53026,216 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   }
   ligar(); ligarRender(); setInterval(function(){ ligar(); ligarRender(); }, 2000);
   window.__servicosTeste={ opcoesAlunos:opcoesAlunos, carregarAntigos:carregarAntigos, renderAvulsos:renderAvulsos };
+})();
+
+</script>
+<script>
+/* ═══ v6.291 — DÍVIDAS (ecrã único: propina, multa ou as duas) ══════════════
+   Junta «Dívidas Consolidadas» e «Multas de Atraso» num só ecrã, com filtro
+   Propina + multa / Só propina / Só multa, e filtros por turma, gravidade,
+   acordo e pesquisa. Mesmos cálculos de antes (__estadoPropina, __multaDe,
+   acordos de multa em CONFIG.multaAcordos). Acções: Lembrar (WhatsApp),
+   Acordar / Perdoar a multa (gestor/director) e Ficha. Imprime e exporta
+   a lista filtrada. «Multas de Atraso» deixa o menu e abre aqui. ═══════ */
+(function(){
+  if(window.__dividasUnico) return; window.__dividasUnico=true;
+  var MN=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  var F={ tipo:'tudo', turma:'', grav:'', acordo:'', q:'', mensal:false };
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function isDG(){ return ['gestor','director','gestor-financeiro'].indexOf(papel())>=0; }
+  function podeVer(){ return isDG() || papel()==='secretario'; }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function n0(v){ try{ return Math.round(Number(v)||0).toLocaleString('pt-PT'); }catch(e){ return String(v||0); } }
+  function semAc(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+  function estado(p){ try{ return window.__estadoPropina(p); }catch(e){ return (p&&p.st==='npago')?'divida':'pago'; } }
+  function multaDe(p){ try{ return window.__multaDe(p)||0; }catch(e){ return 0; } }
+  function valProp(a,p){ if(p&&p.v!=null&&!isNaN(Number(p.v))) return Number(p.v); try{ return window.__valPropina(a._turmaDbId||a.turma)||0; }catch(e){ return 0; } }
+  function acordoDe(a){ try{ var ac=window.__getMultaAcordo(a); return (ac&&ac.estado==='pendente')?ac:null; }catch(e){ return null; } }
+  function encDe(a){
+    var e=null; try{ e=(typeof ENCS!=='undefined'&&a.enc)?ENCS.find(function(x){ return x.num===a.enc; }):null; }catch(_){}
+    return { nome:(e&&e.nome)||a.enome||a.encNome||'', tel:a.encTel||(e&&e.tel)||a.tel||'' };
+  }
+  function grav(m){ return m>=3?{k:'grave',t:'Grave',c:'var(--r)'}:(m===2?{k:'media',t:'Média',c:'var(--am)'}:{k:'leve',t:'Leve',c:'#ca8a04'}); }
+
+  /* Uma linha por aluno com propinas vencidas por pagar (ou com acordo de multa pendente). */
+  function linhas(){
+    var out=[];
+    (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){
+      var ps=a.propinas||[], meses=[], prop=0, multa=0;
+      for(var i=0;i<ps.length;i++){ var p=ps[i]; if(!p||estado(p)!=='divida') continue; meses.push(i); prop+=valProp(a,p); multa+=multaDe(p); }
+      var ac=acordoDe(a);
+      if(!meses.length && !ac) return;
+      var multaEf=ac?Math.min(Number(ac.valorAprovado)||0, multa||Number(ac.valorOriginal)||0):multa;
+      out.push({ a:a, meses:meses, n:meses.length, prop:prop, multa:multa, multaEf:multaEf, ac:ac, total:prop+multaEf, g:grav(meses.length) });
+    });
+    return out;
+  }
+  function valorDe(r){ return F.tipo==='propina'?r.prop:(F.tipo==='multa'?r.multaEf:r.total); }
+  function filtrar(L){
+    var q=semAc(F.q).trim();
+    return L.filter(function(r){
+      if(F.tipo==='propina' && !(r.prop>0)) return false;
+      if(F.tipo==='multa' && !(r.multa>0 || r.ac)) return false;
+      if(F.turma && String(r.a.turma||'')!==F.turma) return false;
+      if(F.grav && r.g.k!==F.grav) return false;
+      if(F.acordo==='com' && !r.ac) return false;
+      if(F.acordo==='sem' && r.ac) return false;
+      if(q && semAc(r.a.nome).indexOf(q)<0 && semAc(r.a.num).indexOf(q)<0) return false;
+      return true;
+    }).sort(function(x,y){ return y.n-x.n || valorDe(y)-valorDe(x); });
+  }
+  function nomesMeses(r){
+    if(!r.meses.length) return '—';
+    if(r.meses.length>4) return MN[r.meses[0]]+' a '+MN[r.meses[r.meses.length-1]];
+    return r.meses.map(function(i){ return MN[i]||('M'+(i+1)); }).join(', ');
+  }
+  function celulaMulta(r){
+    if(!r.ac) return n0(r.multa);
+    return '<span style="text-decoration:line-through;color:var(--t3);font-size:11px">'+n0(r.multa)+'</span><br><span class="badge bwn" title="'+esc(r.ac.motivo||'')+'">Acordo: '+n0(r.ac.valorAprovado)+(Number(r.ac.valorAprovado)===0?' (perdão)':'')+'</span>';
+  }
+  function accoes(r){
+    var a=r.a, h='';
+    try{ if(typeof window.__cobrancaCell==='function') h+=window.__cobrancaCell(a,{meses:r.n,total:r.total}); }catch(e){}
+    var botoes='';
+    if(isDG() && (r.multa>0||r.ac)){
+      botoes+='<button class="btn btn-g btn-sm" onclick="__definirMultaAcordo('+Number(a.id)+')" title="Acordar ou perdoar a multa"><i class="ti ti-handshake"></i> '+(r.ac?'Editar acordo':'Acordar / Perdoar')+'</button>';
+      if(r.ac) botoes+='<button class="btn btn-g btn-sm" onclick="__removerMultaAcordo('+Number(a.id)+')" title="Anular o acordo"><i class="ti ti-x"></i></button>';
+    }
+    botoes+='<button class="btn btn-g btn-sm" onclick="openAluno('+Number(a.id)+')" title="Ficha do aluno"><i class="ti ti-user"></i></button>';
+    return '<div style="display:flex;gap:6px;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap"><div>'+h+'</div>'+botoes+'</div>';
+  }
+  function cabecalhos(){
+    return '<th>Aluno</th><th>Turma</th><th>Contacto</th><th style="text-align:center">Meses em atraso</th>'
+      +(F.tipo!=='multa'?'<th style="text-align:right">Propina</th>':'')
+      +(F.tipo!=='propina'?'<th style="text-align:right">Multa</th>':'')
+      +(F.tipo==='tudo'?'<th style="text-align:right">Total</th>':'')
+      +'<th style="text-align:center">Situação</th><th style="text-align:right">Acções</th>';
+  }
+  function linhaHTML(r){
+    var a=r.a;
+    return '<tr><td><div style="font-weight:700">'+esc(a.nome)+'</div><div style="font-size:11px;color:var(--t3);font-family:var(--fm)">'+esc(a.num||'')+'</div></td>'
+      +'<td><span class="badge bin">'+esc(a.turma||'—')+'</span></td>'
+      +(function(){ var e=encDe(a); return '<td style="font-size:12px">'+(e.nome?('<div>'+esc(e.nome)+'</div>'):'')+'<div style="color:var(--t2)">'+esc(e.tel||'—')+'</div></td>'; })()
+      +'<td style="text-align:center"><div style="font-weight:700">'+r.n+'</div><div style="font-size:11px;color:var(--t3)">'+esc(nomesMeses(r))+'</div></td>'
+      +(F.tipo!=='multa'?'<td style="text-align:right">'+n0(r.prop)+'</td>':'')
+      +(F.tipo!=='propina'?'<td style="text-align:right;color:var(--am);font-weight:600">'+celulaMulta(r)+'</td>':'')
+      +(F.tipo==='tudo'?'<td style="text-align:right;font-weight:800">'+n0(r.total)+'</td>':'')
+      +'<td style="text-align:center">'+(r.n?'<span class="badge" style="background:transparent;border:1px solid '+r.g.c+';color:'+r.g.c+'">'+r.g.t+'</span>':'—')+'</td>'
+      +'<td style="text-align:right">'+accoes(r)+'</td></tr>';
+  }
+  function totais(L){
+    var T={ n:L.length, prop:0, multa:0, total:0, leve:0, media:0, grave:0, acordos:0 };
+    L.forEach(function(r){ T.prop+=r.prop; T.multa+=r.multaEf; T.total+=r.total; if(r.n) T[r.g.k]++; if(r.ac) T.acordos++; });
+    return T;
+  }
+  function kpi(t,v,c,sub){ return '<div class="card" style="margin:0"><div class="cb" style="text-align:center;padding:14px"><div style="font-size:22px;font-weight:800;color:'+c+'">'+v+'</div><div style="font-size:12px;color:var(--t2)">'+t+'</div>'+(sub?'<div style="font-size:11px;color:var(--t3);margin-top:2px">'+sub+'</div>':'')+'</div></div>'; }
+  function blocoKpis(T){
+    var k=[kpi('Alunos em dívida',T.n,'var(--r)','<b style="color:#ca8a04">'+T.leve+'</b> leve · <b style="color:var(--am)">'+T.media+'</b> média · <b style="color:var(--r)">'+T.grave+'</b> grave')];
+    if(F.tipo!=='multa') k.push(kpi('Propinas em atraso',n0(T.prop)+' MZM','var(--r)'));
+    if(F.tipo!=='propina') k.push(kpi('Multas',n0(T.multa)+' MZM','var(--am)',T.acordos?(T.acordos+' com acordo'):''));
+    if(F.tipo==='tudo') k.push(kpi('Total em dívida',n0(T.total)+' MZM','var(--r)'));
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px">'+k.join('')+'</div>';
+  }
+  function seg(v,l){ var on=F.tipo===v; return '<button class="btn btn-sm '+(on?'btn-p':'btn-g')+'" onclick="window.__dvTipo(\''+v+'\')">'+l+'</button>'; }
+  function filtrosHTML(){
+    var turmas={}; (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){ if(a.turma) turmas[a.turma]=1; });
+    var optT='<option value="">Todas as turmas</option>'+Object.keys(turmas).sort(function(x,y){ return x.localeCompare(y,'pt',{numeric:true}); }).map(function(t){ return '<option value="'+esc(t)+'"'+(F.turma===t?' selected':'')+'>'+esc(t)+'</option>'; }).join('');
+    var sel=function(id,opts,val){ return '<select class="ffi" style="width:auto" onchange="window.__dvFiltro(\''+id+'\',this.value)">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(val===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
+    return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+seg('tudo','Propina + multa')+seg('propina','Só propina')+seg('multa','Só multa')+'</div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">'
+      +'<input class="ffi" style="width:220px" placeholder="Procurar nome ou nº…" value="'+esc(F.q)+'" oninput="window.__dvQ(this.value)">'
+      +'<select class="ffi" style="width:auto" onchange="window.__dvFiltro(\'turma\',this.value)">'+optT+'</select>'
+      +sel('grav',[['','Todas as gravidades'],['leve','Leve (1 mês)'],['media','Média (2 meses)'],['grave','Grave (3+ meses)']],F.grav)
+      +sel('acordo',[['','Com e sem acordo'],['com','Só com acordo de multa'],['sem','Sem acordo']],F.acordo)
+      +'<div style="flex:1"></div>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__dvImprimir()"><i class="ti ti-printer"></i> Imprimir</button>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__dvExportar()"><i class="ti ti-file-spreadsheet"></i> Exportar</button>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__dvMensal()"><i class="ti ti-chart-line"></i> '+(F.mensal?'Ocultar mês a mês':'Mês a mês')+'</button>'
+      +'</div>';
+  }
+  function mensalHTML(){
+    var h=[]; try{ h=window.__v31Hist?window.__v31Hist():[]; }catch(e){ h=[]; }
+    if(!h.length) return '';
+    return '<div class="card" style="margin-top:14px"><div class="ch"><span class="ct">Dívida mês a mês (com multa)</span></div><div class="tw"><table><thead><tr><th>Mês</th><th style="text-align:right">Dívida nova</th><th style="text-align:right">Pago no mês</th><th style="text-align:right">Acumulada</th></tr></thead><tbody>'
+      +h.map(function(r){ return '<tr><td>'+esc(r.nome)+'</td><td style="text-align:right">'+(r.novo?n0(r.novo):'—')+'</td><td style="text-align:right;color:var(--g)">'+(r.pago?n0(r.pago):'—')+'</td><td style="text-align:right;font-weight:700">'+n0(r.acc)+'</td></tr>'; }).join('')
+      +'</tbody></table></div></div>';
+  }
+  function tabelaHTML(L){
+    var T=totais(L);
+    var corpo=L.length?L.map(linhaHTML).join(''):'<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--g);font-weight:600">Nenhum aluno com este filtro.</td></tr>';
+    return blocoKpis(T)+'<div class="card"><div class="ch"><span class="ct">Lista</span><span style="font-size:12px;color:var(--t3)">'+T.n+' aluno(s) · '+n0(F.tipo==='propina'?T.prop:F.tipo==='multa'?T.multa:T.total)+' MZM</span></div><div class="tw"><table><thead><tr>'+cabecalhos()+'</tr></thead><tbody>'+corpo+'</tbody></table></div></div>';
+  }
+  function render(){
+    var el=document.getElementById('dividas-u-c'); if(!el) return;
+    if(!podeVer()){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à secretaria e à direcção.</div>'; return; }
+    el.innerHTML=filtrosHTML()+'<div id="dividas-u-t">'+tabelaHTML(filtrar(linhas()))+'</div>'+(F.mensal?mensalHTML():'');
+  }
+  function renderTabela(){ var t=document.getElementById('dividas-u-t'); if(!t) return render(); t.innerHTML=tabelaHTML(filtrar(linhas())); }
+  window.rDividasUnico=render;
+  window.__dvTipo=function(v){ F.tipo=(['tudo','propina','multa'].indexOf(v)>=0)?v:'tudo'; render(); };
+  window.__dvFiltro=function(k,v){ if(['turma','grav','acordo'].indexOf(k)<0) return; F[k]=String(v||''); renderTabela(); };
+  var _qT=null; window.__dvQ=function(v){ F.q=String(v||'').slice(0,60); clearTimeout(_qT); _qT=setTimeout(renderTabela,200); };
+  window.__dvMensal=function(){ F.mensal=!F.mensal; render(); };
+
+  function rotuloTipo(){ return F.tipo==='propina'?'Só propina':F.tipo==='multa'?'Só multa':'Propina + multa'; }
+  window.__dvImprimir=function(){
+    var L=filtrar(linhas()), T=totais(L), nome=(typeof __nomeEscola==='function'?__nomeEscola():'Escola');
+    var cab='<th>Nº</th><th>Aluno</th><th>Turma</th><th>Meses</th>'+(F.tipo!=='multa'?'<th class="v">Propina</th>':'')+(F.tipo!=='propina'?'<th class="v">Multa</th>':'')+(F.tipo==='tudo'?'<th class="v">Total</th>':'');
+    var rows=L.map(function(r){ return '<tr><td>'+esc(r.a.num||'')+'</td><td>'+esc(r.a.nome)+'</td><td>'+esc(r.a.turma||'')+'</td><td>'+r.n+' ('+esc(nomesMeses(r))+')</td>'+(F.tipo!=='multa'?'<td class="v">'+n0(r.prop)+'</td>':'')+(F.tipo!=='propina'?'<td class="v">'+n0(r.multaEf)+(r.ac?' *':'')+'</td>':'')+(F.tipo==='tudo'?'<td class="v"><b>'+n0(r.total)+'</b></td>':'')+'</tr>'; }).join('');
+    var filtros=[rotuloTipo()].concat(F.turma?['Turma '+F.turma]:[]).concat(F.grav?['Gravidade: '+F.grav]:[]).concat(F.acordo?[F.acordo==='com'?'Com acordo':'Sem acordo']:[]).concat(F.q?['Procura: '+F.q]:[]).join(' · ');
+    var html='<!doctype html><html><head><meta charset="utf-8"><title>Dívidas</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px;color:#111}h1{font-size:16px;margin:0}.s{color:#555;margin:4px 0 12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left}.v{text-align:right}.t td{font-weight:bold;border-top:2px solid #111}</style></head><body>'
+      +'<h1>'+esc(nome)+' — Dívidas</h1><div class="s">'+esc(filtros)+' · '+T.n+' aluno(s) · impresso em '+esc(new Date().toLocaleString('pt-PT'))+'</div>'
+      +'<table><tr>'+cab+'</tr>'+rows+'<tr class="t"><td colspan="4">Total</td>'+(F.tipo!=='multa'?'<td class="v">'+n0(T.prop)+'</td>':'')+(F.tipo!=='propina'?'<td class="v">'+n0(T.multa)+'</td>':'')+(F.tipo==='tudo'?'<td class="v">'+n0(T.total)+'</td>':'')+'</tr></table>'
+      +(T.acordos&&F.tipo!=='propina'?'<p>* multa com acordo (valor acordado).</p>':'')+'</body></html>';
+    var w=window.open('','_blank','width=1000,height=800'); if(!w){ try{ toast('Permita janelas para imprimir'); }catch(e){} return; }
+    w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.focus(); w.print(); }catch(e){} },300);
+  };
+  window.__dvExportar=function(){
+    var L=filtrar(linhas());
+    var cel=function(v){ var s=String(v==null?'':v); if(/^[=+\-@]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
+    var head=['Nº','Aluno','Turma','Encarregado','Telefone','Meses em atraso','Meses','Propina','Multa','Multa acordada','Total','Situação'];
+    var rows=L.map(function(r){ return [r.a.num,r.a.nome,r.a.turma,encDe(r.a).nome,encDe(r.a).tel,r.n,nomesMeses(r),Math.round(r.prop),Math.round(r.multa),r.ac?Math.round(r.ac.valorAprovado):'',Math.round(r.total),r.n?r.g.t:''].map(cel).join(';'); });
+    var csv='﻿'+head.map(cel).join(';')+'\n'+rows.join('\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    a.download='Dividas_'+rotuloTipo().replace(/\W+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },500);
+  };
+
+  /* vista, navegação e ligação ao acordo de multas */
+  function garantirVista(){
+    if(document.getElementById('v-dividas-u')) return;
+    var main=document.getElementById('main')||document.querySelector('.main')||document.body;
+    var v=document.createElement('div'); v.className='view'; v.id='v-dividas-u';
+    v.innerHTML='<div class="ph"><div><div class="ph-title">Dívidas</div><div class="ph-sub">Propinas em atraso e multas — filtre o que quer ver; lembrar, acordar ou perdoar a multa</div></div></div><div id="dividas-u-c"></div>';
+    main.appendChild(v);
+  }
+  garantirVista();
+  try{ VM['dividas']='v-dividas-u'; VM['multas']='v-dividas-u'; }catch(e){}
+  try{ if(typeof RENDER_MAP!=='undefined'){ RENDER_MAP['dividas']=function(){ render(); }; RENDER_MAP['multas']=function(){ F.tipo='multa'; render(); }; } }catch(e){}
+  function mostrar(tipo){
+    garantirVista();
+    if(tipo) F.tipo=tipo;
+    document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
+    document.getElementById('v-dividas-u').classList.add('on');
+    document.querySelectorAll('.si,.ssi').forEach(function(s){ s.classList.remove('on'); });
+    ['si-dividas','fg-dividas'].forEach(function(k){ var s=document.getElementById(k); if(s) s.classList.add('on'); });
+    window.__viewActual='dividas';
+    render();
+  }
+  function embrulharGo(){
+    if(typeof window.go!=='function' || window.go.__dividasUnico) return;
+    var ant=window.go;
+    var novo=function(id){
+      if(id==='dividas'){ try{ mostrar(); }catch(e){ console.warn('[dívidas]', e&&e.message); } return; }
+      if(id==='multas'){ try{ mostrar('multa'); }catch(e){ console.warn('[dívidas]', e&&e.message); } return; }
+      return ant.apply(this, arguments);
+    };
+    novo.__dividasUnico=true; Object.keys(ant).forEach(function(k){ try{ novo[k]=ant[k]; }catch(e){} });
+    window.go=novo; try{ go=novo; }catch(e){}
+  }
+  embrulharGo(); setInterval(embrulharGo, 2000);
+  /* depois de guardar ou anular um acordo, o código antigo chama rMultas(): redesenhar aqui */
+  var _rM=window.rMultas;
+  window.rMultas=function(){ var v=document.getElementById('v-dividas-u'); if(v&&v.classList.contains('on')) return render(); if(typeof _rM==='function') return _rM.apply(this, arguments); };
 })();
 
 </script>
