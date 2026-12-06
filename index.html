@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.291</span>
+    <span class="logo-ver">v6.292</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -53030,7 +53030,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 
 </script>
 <script>
-/* ═══ v6.291 — DÍVIDAS (ecrã único: propina, multa ou as duas) ══════════════
+/* ═══ v6.292 — DÍVIDAS (ecrã único: propina, multa ou as duas) ══════════════
    Junta «Dívidas Consolidadas» e «Multas de Atraso» num só ecrã, com filtro
    Propina + multa / Só propina / Só multa, e filtros por turma, gravidade,
    acordo e pesquisa. Mesmos cálculos de antes (__estadoPropina, __multaDe,
@@ -53055,7 +53055,8 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var e=null; try{ e=(typeof ENCS!=='undefined'&&a.enc)?ENCS.find(function(x){ return x.num===a.enc; }):null; }catch(_){}
     return { nome:(e&&e.nome)||a.enome||a.encNome||'', tel:a.encTel||(e&&e.tel)||a.tel||'' };
   }
-  function grav(m){ return m>=3?{k:'grave',t:'Grave',c:'var(--r)'}:(m===2?{k:'media',t:'Média',c:'var(--am)'}:{k:'leve',t:'Leve',c:'#ca8a04'}); }
+  /* Termo de Responsabilidade: com 2 meses de atraso o aluno fica sujeito a suspensão */
+  function grav(m){ return m>=2?{k:'suspensao',t:'Sujeito a suspensão',c:'var(--r)'}:{k:'atraso',t:'Em atraso',c:'var(--am)'}; }
 
   /* Uma linha por aluno com propinas vencidas por pagar (ou com acordo de multa pendente). */
   function linhas(){
@@ -53124,13 +53125,13 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +'<td style="text-align:right">'+accoes(r)+'</td></tr>';
   }
   function totais(L){
-    var T={ n:L.length, prop:0, multa:0, total:0, leve:0, media:0, grave:0, acordos:0 };
+    var T={ n:L.length, prop:0, multa:0, total:0, atraso:0, suspensao:0, acordos:0 };
     L.forEach(function(r){ T.prop+=r.prop; T.multa+=r.multaEf; T.total+=r.total; if(r.n) T[r.g.k]++; if(r.ac) T.acordos++; });
     return T;
   }
   function kpi(t,v,c,sub){ return '<div class="card" style="margin:0"><div class="cb" style="text-align:center;padding:14px"><div style="font-size:22px;font-weight:800;color:'+c+'">'+v+'</div><div style="font-size:12px;color:var(--t2)">'+t+'</div>'+(sub?'<div style="font-size:11px;color:var(--t3);margin-top:2px">'+sub+'</div>':'')+'</div></div>'; }
   function blocoKpis(T){
-    var k=[kpi('Alunos em dívida',T.n,'var(--r)','<b style="color:#ca8a04">'+T.leve+'</b> leve · <b style="color:var(--am)">'+T.media+'</b> média · <b style="color:var(--r)">'+T.grave+'</b> grave')];
+    var k=[kpi('Alunos em dívida',T.n,'var(--r)','<b style="color:var(--am)">'+T.atraso+'</b> em atraso · <b style="color:var(--r)">'+T.suspensao+'</b> sujeitos a suspensão')];
     if(F.tipo!=='multa') k.push(kpi('Propinas em atraso',n0(T.prop)+' MZM','var(--r)'));
     if(F.tipo!=='propina') k.push(kpi('Multas',n0(T.multa)+' MZM','var(--am)',T.acordos?(T.acordos+' com acordo'):''));
     if(F.tipo==='tudo') k.push(kpi('Total em dívida',n0(T.total)+' MZM','var(--r)'));
@@ -53145,7 +53146,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">'
       +'<input class="ffi" style="width:220px" placeholder="Procurar nome ou nº…" value="'+esc(F.q)+'" oninput="window.__dvQ(this.value)">'
       +'<select class="ffi" style="width:auto" onchange="window.__dvFiltro(\'turma\',this.value)">'+optT+'</select>'
-      +sel('grav',[['','Todas as gravidades'],['leve','Leve (1 mês)'],['media','Média (2 meses)'],['grave','Grave (3+ meses)']],F.grav)
+      +sel('grav',[['','Todas as situações'],['atraso','Em atraso (1 mês)'],['suspensao','Sujeito a suspensão (2+ meses)']],F.grav)
       +sel('acordo',[['','Com e sem acordo'],['com','Só com acordo de multa'],['sem','Sem acordo']],F.acordo)
       +'<div style="flex:1"></div>'
       +'<button class="btn btn-g btn-sm" onclick="window.__dvImprimir()"><i class="ti ti-printer"></i> Imprimir</button>'
@@ -53182,7 +53183,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var L=filtrar(linhas()), T=totais(L), nome=(typeof __nomeEscola==='function'?__nomeEscola():'Escola');
     var cab='<th>Nº</th><th>Aluno</th><th>Turma</th><th>Meses</th>'+(F.tipo!=='multa'?'<th class="v">Propina</th>':'')+(F.tipo!=='propina'?'<th class="v">Multa</th>':'')+(F.tipo==='tudo'?'<th class="v">Total</th>':'');
     var rows=L.map(function(r){ return '<tr><td>'+esc(r.a.num||'')+'</td><td>'+esc(r.a.nome)+'</td><td>'+esc(r.a.turma||'')+'</td><td>'+r.n+' ('+esc(nomesMeses(r))+')</td>'+(F.tipo!=='multa'?'<td class="v">'+n0(r.prop)+'</td>':'')+(F.tipo!=='propina'?'<td class="v">'+n0(r.multaEf)+(r.ac?' *':'')+'</td>':'')+(F.tipo==='tudo'?'<td class="v"><b>'+n0(r.total)+'</b></td>':'')+'</tr>'; }).join('');
-    var filtros=[rotuloTipo()].concat(F.turma?['Turma '+F.turma]:[]).concat(F.grav?['Gravidade: '+F.grav]:[]).concat(F.acordo?[F.acordo==='com'?'Com acordo':'Sem acordo']:[]).concat(F.q?['Procura: '+F.q]:[]).join(' · ');
+    var filtros=[rotuloTipo()].concat(F.turma?['Turma '+F.turma]:[]).concat(F.grav?[F.grav==='suspensao'?'Sujeitos a suspensão':'Em atraso (1 mês)']:[]).concat(F.acordo?[F.acordo==='com'?'Com acordo':'Sem acordo']:[]).concat(F.q?['Procura: '+F.q]:[]).join(' · ');
     var html='<!doctype html><html><head><meta charset="utf-8"><title>Dívidas</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px;color:#111}h1{font-size:16px;margin:0}.s{color:#555;margin:4px 0 12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left}.v{text-align:right}.t td{font-weight:bold;border-top:2px solid #111}</style></head><body>'
       +'<h1>'+esc(nome)+' — Dívidas</h1><div class="s">'+esc(filtros)+' · '+T.n+' aluno(s) · impresso em '+esc(new Date().toLocaleString('pt-PT'))+'</div>'
       +'<table><tr>'+cab+'</tr>'+rows+'<tr class="t"><td colspan="4">Total</td>'+(F.tipo!=='multa'?'<td class="v">'+n0(T.prop)+'</td>':'')+(F.tipo!=='propina'?'<td class="v">'+n0(T.multa)+'</td>':'')+(F.tipo==='tudo'?'<td class="v">'+n0(T.total)+'</td>':'')+'</tr></table>'
