@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.292</span>
+    <span class="logo-ver">v6.293</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -51272,6 +51272,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     {id:'facturas',  ic:'ti-file-invoice',   t:'Facturas',           d:'Facturas emitidas, liquidadas e por liquidar'}
   ];
   var S={ rep:'devedores', f:{} };
+  try{ var _ult=localStorage.getItem('scholaris-relx-rep'); if(_ult && REPS.some(function(r){ return r.id===_ult; })) S.rep=_ult; }catch(e){}
 
   /* ── utilitários ── */
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -51896,11 +51897,13 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     garantirView(); var el=document.getElementById(ID+'-c'); if(!el) return;
     if(!papelOk()){ el.innerHTML='<div class="ib-box ib-am" style="margin:20px"><i class="ti ti-lock"></i> Acesso restrito à direcção e à gestão financeira.</div>'; return; }
     if(ENC===null) carregarEnc();
-    var h='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:16px">'
-      +REPS.map(function(r){ var on=r.id===S.rep;
-        return '<div onclick="window.__relxRep(\''+r.id+'\')" style="cursor:pointer;border-radius:14px;padding:12px 14px;border:1.5px solid '+(on?'var(--a)':'var(--b)')+';background:'+(on?'color-mix(in srgb,var(--a) 12%,var(--card))':'var(--card)')+'">'
-          +'<div style="display:flex;align-items:center;gap:8px;font-weight:800;font-size:13.5px"><i class="ti '+r.ic+'" style="font-size:18px;color:var(--a)"></i>'+esc(r.t)+'</div>'
-          +'<div style="font-size:11.5px;color:var(--t2);margin-top:4px;line-height:1.35">'+esc(r.d)+'</div></div>'; }).join('')+'</div>';
+    /* v6.293 — uma só caixa «Relatório» (agrupada) em vez dos 9 cartões */
+    var GRUPOS_REL=[['Dívidas',['devedores','dividaturma','cobranca']],['Receitas',['pagantes','caixa','mapa','facturas']],['Alunos',['bolsas','renovacoes']]];
+    var repAct=REPS.find(function(r){ return r.id===S.rep; })||REPS[0];
+    var h='<div class="card" style="padding:14px;margin-bottom:12px"><div class="fl" style="margin-bottom:4px">Relatório</div>'
+      +'<select class="ffi" style="max-width:420px;font-weight:700" onchange="window.__relxRep(this.value)">'
+      +GRUPOS_REL.map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(id){ var r=REPS.find(function(x){ return x.id===id; }); return r?'<option value="'+r.id+'"'+(r.id===S.rep?' selected':'')+'>'+esc(r.t)+'</option>':''; }).join('')+'</optgroup>'; }).join('')
+      +'</select><div style="font-size:12px;color:var(--t2);margin-top:6px"><i class="ti '+repAct.ic+'" style="color:var(--a)"></i> '+esc(repAct.d)+'</div></div>';
     h+='<div class="card" style="padding:14px"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">'+filtrosHTML()
       +'<div style="flex:1"></div><button class="btn btn-g" onclick="window.__relxExcel()"><i class="ti ti-file-spreadsheet"></i> Excel</button>'
       +'<button class="btn btn-p" onclick="window.__relxPDF()"><i class="ti ti-file-type-pdf"></i> PDF</button></div>';
@@ -51909,7 +51912,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     el.innerHTML=h;
   }
   window.rRelatoriosExp=render;
-  window.__relxRep=function(id){ S.rep=id; S.f={}; if(id==='renovacoes') delete CACHE.renov; if(id==='facturas') delete CACHE.fact; render(); };
+  window.__relxRep=function(id){ if(!REPS.some(function(r){ return r.id===id; })) return; S.rep=id; S.f={}; try{ localStorage.setItem('scholaris-relx-rep', id); }catch(e){} if(id==='renovacoes') delete CACHE.renov; if(id==='facturas') delete CACHE.fact; render(); };
   window.__relxRecarregar=function(k){ k=k===1?'renov':k===2?'fact':k; delete CACHE[k]; PEDIDO[k]=false; render(); };
   window.__relxF=function(k,v){ S.f[k]=v; if(k==='dia') S.f.pessoa=''; render(); };
   window.__relxAbrir=function(rep, f){ S.rep=rep||S.rep; S.f=f||{}; if(typeof window.go==='function') window.go(ID); };
