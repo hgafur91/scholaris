@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.293</span>
+    <span class="logo-ver">v6.294</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -32734,12 +32734,9 @@ window.renderBalanceteRange=function(mIni,mFim){
     ]},
     {id:'fg-relatorios', lbl:'Relatórios', ic:'ti-chart-histogram', itens:[
       {id:'fg-relexp', lbl:'Exportar Relatórios', ic:'ti-file-export', go:'relatorios-exp'},
-      {id:'fg-ativ', lbl:'Registo de Pagamentos', ic:'ti-clipboard-text', go:'relatorio-actividades'},
-      {id:'fg-extracto', lbl:'Extracto da Escola', ic:'ti-receipt', go:'extracto-escola'},
-      {id:'fg-balancete', lbl:'Balancete', ic:'ti-file-invoice', go:'pagamentos', tab:'balancete'},
-      {id:'fg-fluxo', lbl:'Fluxo de Caixa', ic:'ti-trending-up', go:'fluxo-caixa'},
-      {id:'fg-orc', lbl:'Orçamento vs Real', ic:'ti-target', go:'orcamento'},
-      {id:'fg-prev', lbl:'Previsão de Receita', ic:'ti-telescope', go:'previsao-receita'}
+      {id:'fg-extracto', lbl:'Extracto de Alunos', ic:'ti-receipt', go:'extracto-escola'},
+      {id:'fg-balancete', lbl:'Balancete', ic:'ti-file-invoice', go:'balancete-u'},
+      {id:'fg-orc', lbl:'Orçamento e Previsão', ic:'ti-target', go:'orcamento-prev'}
     ]}
   ];
   /* v6.211 — o secretário regista receitas e despesas e faz cobrança: sem relatórios,
@@ -40486,9 +40483,9 @@ window.trimestreActual = function(d){
 
   function dados(){
     var mes=window.__relFinMes;
-    var P=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return p && p.estado!=='estornado'; });
+    var P=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return p && (window.__rcConta ? (window.__rcConta(p) && window.__rcMes(p)>=0) : p.estado!=='estornado'); });   /* v6.294: só confirmados do ano lectivo (receita única) */
     var D=(window.DESPESAS_REG&&Array.isArray(window.DESPESAS_REG))?window.DESPESAS_REG:[];
-    var Pf= mes? P.filter(function(p){ return mesDe(p.data)===mes; }) : P;
+    var Pf= mes? P.filter(function(p){ return (window.__rcMes?window.__rcMes(p):mesDe(p.data))===mes; }) : P;
     var Df= mes? D.filter(function(d){ var m=(d.mes!=null)?parseInt(d.mes,10):mesDe(d.data); return m===mes; }) : D;
     var recebido=Pf.reduce(function(s,p){ return s+(p.valorTotal||0); },0);
     var despesas=Df.reduce(function(s,d){ return s+(parseFloat(d.valor)||0); },0);
@@ -40507,7 +40504,7 @@ window.trimestreActual = function(d){
       if(dv>0){ var cl=a.classe||a.turma||'—'; porClasse[cl]=(porClasse[cl]||0)+dv; }
     });
     devs.sort(function(x,y){ return y.val-x.val; });
-    var taxa=(pagoTot+dividaTot)>0? Math.round(pagoTot/(pagoTot+dividaTot)*100):0;
+    var taxa=(typeof window.__taxaCobranca==='function')? window.__taxaCobranca(1,11) : ((pagoTot+dividaTot)>0? Math.round(pagoTot/(pagoTot+dividaTot)*100):0);   /* v6.294: definição única */
     var canal={}; Pf.forEach(function(p){ var c=p.canal||'—'; canal[c]=(canal[c]||0)+(p.valorTotal||0); });
     var pagantes={}; Pf.forEach(function(p){ if(p.alunoNum) pagantes[p.alunoNum]=1; });
     var propMesDiv=0, propMesPag=0;
@@ -40532,7 +40529,7 @@ window.trimestreActual = function(d){
   function tabelaMensal(P,D){
     var rows='',tr=0,td=0;
     for(var m=1;m<=12;m++){
-      var rec=P.filter(function(p){ return mesDe(p.data)===m; }).reduce(function(s,p){ return s+(p.valorTotal||0); },0);
+      var rec=P.filter(function(p){ return (window.__rcMes?window.__rcMes(p):mesDe(p.data))===m; }).reduce(function(s,p){ return s+(p.valorTotal||0); },0);
       var des=D.filter(function(d){ var dm=(d.mes!=null)?parseInt(d.mes,10):mesDe(d.data); return dm===m; }).reduce(function(s,d){ return s+(parseFloat(d.valor)||0); },0);
       if(!rec && !des) continue;
       tr+=rec; td+=des;
@@ -40627,7 +40624,7 @@ window.trimestreActual = function(d){
           kpi(String(d.emDia),'Alunos em dia','De '+d.AL.length+' alunos','var(--g)','ti-user-check')
         + kpi(String(d.comDiv),'Alunos com dívida', (d.AL.length?Math.round(d.comDiv/d.AL.length*100):0)+'% dos alunos','var(--r)','ti-user-exclamation')
         + kpi(String(d.nunca),'Nunca pagaram','Sem 1 pagamento este ano','var(--am)','ti-user-x')
-        + kpi(d.taxa+'%','Taxa de cobrança','Pago vs (pago + dívida)', d.taxa>=70?'var(--g)':d.taxa>=40?'var(--am)':'var(--r)','ti-percentage')
+        + kpi(d.taxa+'%','Taxa de cobrança','Propinas pagas ÷ (pagas + em dívida)', d.taxa>=70?'var(--g)':d.taxa>=40?'var(--am)':'var(--r)','ti-percentage')
       );
       html+= card('<i class="ti ti-chart-bar" style="margin-right:6px"></i>Devedores por meses em dívida', barras(d.distrib), d.comDiv+' aluno(s) com dívida');
       html+= card('<i class="ti ti-calendar-stats" style="margin-right:6px"></i>Mês a mês', tabelaMensal(d.P,d.D), 'Recebido, despesas e saldo');
@@ -51269,7 +51266,8 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     {id:'dividaturma', ic:'ti-hourglass',    t:'Dívida por turma',   d:'Por turma ou classe: devedores, total e há quanto tempo se deve'},
     {id:'bolsas',    ic:'ti-discount-2',     t:'Bolsas e isenções',  d:'Bolseiros, isenções e descontos, e quanto custam à escola'},
     {id:'renovacoes',ic:'ti-refresh',        t:'Renovações e inscrições', d:'Quem renovou, quem falta, novos alunos e a taxa paga ou não'},
-    {id:'facturas',  ic:'ti-file-invoice',   t:'Facturas',           d:'Facturas emitidas, liquidadas e por liquidar'}
+    {id:'facturas',  ic:'ti-file-invoice',   t:'Facturas',           d:'Facturas emitidas, liquidadas e por liquidar'},
+    {id:'despesas',  ic:'ti-receipt-2',      t:'Lista de despesas',  d:'Todas as despesas de um período, com categoria e referência'}   /* v6.294 */
   ];
   var S={ rep:'devedores', f:{} };
   try{ var _ult=localStorage.getItem('scholaris-relx-rep'); if(_ult && REPS.some(function(r){ return r.id===_ult; })) S.rep=_ult; }catch(e){}
@@ -51684,12 +51682,32 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     };
   }
 
+  /* ════ Lista de despesas (substitui as «Saídas» do Registo de Pagamentos) ════ */
+  function catDesp(k){ try{ if(window.nomeCategoriaDespesa) return window.nomeCategoriaDespesa(k)||k||'Outras'; }catch(e){} return k||'Outras'; }
+  function despesasReg(){ try{ return Array.isArray(window.DESPESAS_REG)?window.DESPESAS_REG:[]; }catch(e){ return []; } }
+  function tabDespesas(f){
+    var de=f.de||(ano()+'-01-01'), ate=f.ate||hojeISO();
+    var L=despesasReg().filter(function(d){ var dt=String(d&&d.data||'').slice(0,10); return dt && dt>=de && dt<=ate && (!f.cat || String(d.categoria||'')===f.cat); })
+      .slice().sort(function(a,b){ return String(a.data).localeCompare(String(b.data)); });
+    var tot=0, porCat={};
+    L.forEach(function(d){ var v=Number(d.valor)||0; tot+=v; var k=catDesp(d.categoria); porCat[k]=(porCat[k]||0)+v; });
+    return {
+      titulo:'Lista de despesas — '+dmy(de)+' a '+dmy(ate),
+      cab:['Data','Categoria','Descrição','Referência','Valor (MT)'],
+      num:[4],
+      linhas:L.map(function(d){ return [dmy(d.data),catDesp(d.categoria),d.descricao||'—',d.ref||'—',Number(d.valor)||0]; }),
+      totais:['','','TOTAL ('+L.length+' despesas)','',tot],
+      resumo:[['Despesas',L.length],['Total gasto',n2(tot)+' MT']].concat(Object.keys(porCat).sort(function(a,b){ return porCat[b]-porCat[a]; }).map(function(k){ return [k, n2(porCat[k])+' MT']; }))
+    };
+  }
+
   function tabelas(){
     var f=S.f;
     if(S.rep==='dividaturma') return [tabDividaTurma(f)];
     if(S.rep==='bolsas') return [tabBolsas(f)];
     if(S.rep==='renovacoes') return [tabRenovacoes(f)];
     if(S.rep==='facturas') return [tabFacturas(f)];
+    if(S.rep==='despesas') return [tabDespesas(f)];
     if(S.rep==='devedores') return [tabDevedores(f)];
     if(S.rep==='pagantes') return [tabPagantes(f)];
     if(S.rep==='caixa') return [tabCaixa(f)];
@@ -51868,6 +51886,8 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(S.rep==='bolsas') return sel('tipo',[['','Todos os benefícios'],['bolsa','Só bolsas'],['isencao','Só isenções'],['desconto','Só descontos no pagamento']],f.tipo,'Benefício')+sel('turma',T,f.turma,'Turma');
     if(S.rep==='renovacoes') return sel('sit',[['','Todas as situações'],['renovado','Renovaram'],['falta','Por renovar'],['novo','Novos alunos'],['naovolta','Não voltam'],['conclui','Concluem'],['porpagar','Taxa por pagar ou confirmar']],f.sit,'Situação')+sel('turma',T,f.turma,'Turma de hoje')
       +'<button class="btn btn-g btn-sm" style="align-self:flex-end" onclick="window.__relxRecarregar(1)"><i class="ti ti-refresh"></i> Actualizar</button>';
+    if(S.rep==='despesas'){ var cs={}; despesasReg().forEach(function(d){ if(d&&d.categoria) cs[d.categoria]=catDesp(d.categoria); });
+      return dat('de',f.de||(ano()+'-01-01'),'De')+dat('ate',f.ate||hojeISO(),'Até')+sel('cat',[['','Todas as categorias']].concat(Object.keys(cs).sort(function(a,b){ return cs[a].localeCompare(cs[b],'pt'); }).map(function(k){ return [k,cs[k]]; })),f.cat,'Categoria'); }
     if(S.rep==='facturas') return sel('estado',[['','Todos os estados'],['Por liquidar','Por liquidar'],['Liquidada','Liquidadas'],['Anulada','Anuladas'],['Substituída','Substituídas']],f.estado,'Estado')+sel('turma',T,f.turma,'Turma')
       +'<button class="btn btn-g btn-sm" style="align-self:flex-end" onclick="window.__relxRecarregar(2)"><i class="ti ti-refresh"></i> Actualizar</button>';
     if(S.rep==='caixa'){ var ps={}; pags().forEach(function(p){ if(String(p.data||'').slice(0,10)===(f.dia||hojeISO())) ps[p.registadoPor||'—']=1; });
@@ -51898,7 +51918,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(!papelOk()){ el.innerHTML='<div class="ib-box ib-am" style="margin:20px"><i class="ti ti-lock"></i> Acesso restrito à direcção e à gestão financeira.</div>'; return; }
     if(ENC===null) carregarEnc();
     /* v6.293 — uma só caixa «Relatório» (agrupada) em vez dos 9 cartões */
-    var GRUPOS_REL=[['Dívidas',['devedores','dividaturma','cobranca']],['Receitas',['pagantes','caixa','mapa','facturas']],['Alunos',['bolsas','renovacoes']]];
+    var GRUPOS_REL=[['Dívidas',['devedores','dividaturma','cobranca']],['Receitas',['pagantes','caixa','mapa','facturas']],['Despesas',['despesas']],['Alunos',['bolsas','renovacoes']]];
     var repAct=REPS.find(function(r){ return r.id===S.rep; })||REPS[0];
     var h='<div class="card" style="padding:14px;margin-bottom:12px"><div class="fl" style="margin-bottom:4px">Relatório</div>'
       +'<select class="ffi" style="max-width:420px;font-weight:700" onchange="window.__relxRep(this.value)">'
@@ -53242,6 +53262,339 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   window.rMultas=function(){ var v=document.getElementById('v-dividas-u'); if(v&&v.classList.contains('on')) return render(); if(typeof _rM==='function') return _rM.apply(this, arguments); };
 })();
 
+</script>
+<script>
+/* ═══ v6.294 — RELATÓRIOS ARRUMADOS ═══════════════════════════════════════
+   · «Balancete» passa a ser um só ecrã: junta o antigo Balancete e o Fluxo de
+     Caixa — período (meses), receita (só confirmada, a mesma de todo o lado),
+     despesas, resultado, gráfico mês a mês, tabela mensal com saldo acumulado
+     e cobrança de propinas, e receitas/despesas por categoria. Excel e imprimir.
+   · «Orçamento e Previsão»: a receita prevista sai dos alunos matriculados
+     (propinas reais de cada aluno, com bolsas), nunca de números escritos à
+     mão; as despesas comparam-se com o orçamento de despesas da direcção.
+   · Taxa de cobrança com uma só definição em todo o lado:
+     propinas pagas ÷ (pagas + em dívida), sem multas e sem meses por vencer.
+   go('fluxo-caixa') e go('balancete') abrem o Balancete;
+   go('orcamento') e go('previsao-receita') abrem o Orçamento e Previsão. ═══ */
+(function(){
+  if(window.__relArrumados) return; window.__relArrumados=true;
+  var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var M3=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  var MAXM=11;
+  function fmt(n){ try{ return Math.round(n||0).toLocaleString('pt-PT').replace(/ | /g,' '); }catch(e){ return String(Math.round(n||0)); } }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function anoV(){ try{ return window.__anoVista?window.__anoVista():(parseInt(CONFIG.anoLectivo,10)||new Date().getFullYear()); }catch(e){ return new Date().getFullYear(); } }
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function pode(){ try{ return typeof window.__podeFinanceiro==='function' ? window.__podeFinanceiro('balancete') : ['gestor','director','gestor-financeiro'].indexOf(papel())>=0; }catch(e){ return false; } }
+  function escola(){ try{ return (ESCOLA_SETTINGS&&ESCOLA_SETTINGS.nome)||CONFIG.nomeEscola||'Escola'; }catch(e){ return 'Escola'; } }
+  function pags(){ try{ return Array.isArray(PAGAMENTOS)?PAGAMENTOS:[]; }catch(e){ return []; } }
+  function alunos(){ try{ return Array.isArray(ALUNOS)?ALUNOS:[]; }catch(e){ return []; } }
+  function pct(a,b){ return b?Math.round(a*100/b):0; }
+  function corPct(p){ return p==null?'var(--t3)':p>=80?'var(--g)':p>=50?'var(--am)':'var(--r)'; }
+  function card(l,v,c,s){ return '<div style="flex:1;min-width:160px;background:var(--card);border:1px solid var(--b);border-radius:12px;padding:12px 14px"><div style="font-size:11px;color:var(--t2)">'+esc(l)+'</div><div style="font-size:19px;font-weight:800;color:'+c+'">'+v+'</div>'+(s?('<div style="font-size:11px;color:var(--t3);margin-top:2px">'+esc(s)+'</div>'):'')+'</div>'; }
+  function nomeCatDesp(k){ try{ if(window.nomeCategoriaDespesa) return window.nomeCategoriaDespesa(k)||k||'Outras'; }catch(e){} return k||'Outras'; }
+
+  /* ── despesas do ano lectivo em vista ── */
+  function despesasAno(){
+    var a=String(anoV());
+    try{ return (Array.isArray(DESPESAS_REG)?DESPESAS_REG:[]).filter(function(d){ var dt=String(d&&d.data||''); return /^\d{4}-\d{2}/.test(dt) && dt.slice(0,4)===a; }); }catch(e){ return []; }
+  }
+  function mesDesp(d){ return parseInt(String(d.data).slice(5,7),10)||0; }
+
+  /* ── taxa de cobrança única: pagas ÷ (pagas + em dívida), meses mIni..mFim (1–11) ── */
+  window.__taxaCobranca=function(mIni,mFim){
+    var C=window.__cobrancaPropinas?window.__cobrancaPropinas():null; if(!C) return 0;
+    var a=Math.max(1,parseInt(mIni,10)||1), b=Math.min(MAXM,parseInt(mFim,10)||MAXM), pg=0, dv=0;
+    for(var m=a;m<=b;m++){ pg+=C.meses[m-1].pago; dv+=C.meses[m-1].divida; }
+    return (pg+dv)?Math.round(pg*100/(pg+dv)):0;
+  };
+  function cobMes(C,m){ if(m<1||m>MAXM) return null; var x=C.meses[m-1]; return (x.pago+x.divida)?pct(x.pago,x.pago+x.divida):null; }
+
+  /* ── vistas ── */
+  function garantirVistas(){
+    var main=document.getElementById('main')||document.querySelector('.main')||document.body;
+    if(!document.getElementById('v-balancete-u')){
+      var v=document.createElement('div'); v.className='view'; v.id='v-balancete-u';
+      v.innerHTML='<div class="ph"><div><div class="ph-title">Balancete</div><div class="ph-sub">Receitas, despesas e resultado do período — mês a mês, com gráfico e por categoria</div></div></div><div id="balancete-u-c"></div>';
+      main.appendChild(v);
+    }
+    if(!document.getElementById('v-orcprev')){
+      var w=document.createElement('div'); w.className='view'; w.id='v-orcprev';
+      w.innerHTML='<div class="ph"><div><div class="ph-title">Orçamento e Previsão</div><div class="ph-sub">Quanto vamos receber até ao fim do ano (pelos alunos matriculados) e as despesas face ao orçamento</div></div></div><div id="orcprev-c"></div>';
+      main.appendChild(w);
+    }
+  }
+  garantirVistas();
+  function mostrar(vid, menuIds, nome, render){
+    garantirVistas();
+    if(!pode()){ t('Acesso restrito à direcção e à gestão financeira'); return; }
+    document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
+    document.getElementById(vid).classList.add('on');
+    document.querySelectorAll('.si,.ssi').forEach(function(s){ s.classList.remove('on'); });
+    menuIds.forEach(function(k){ var s=document.getElementById(k); if(s) s.classList.add('on'); });
+    window.__viewActual=nome;
+    try{ render(); }catch(e){ console.warn('['+nome+']', e&&e.message); var c=document.querySelector('#'+vid+' > div:last-child'); if(c) c.innerHTML='<div class="ib-box ib-re">Não foi possível mostrar este ecrã: '+esc(e&&e.message)+'</div>'; }
+    try{ window.scrollTo(0,0); }catch(e){}
+  }
+
+  /* ════ BALANCETE ════ */
+  var B={ ini:1, fim:12 };
+  function catReceita(p){
+    if(p.categoriaNome) return String(p.categoriaNome);
+    var tp=String(p.tipo||'').toLowerCase(), M={propinas:'Propinas',propina:'Propinas',matricula:'Matrícula',inscricao:'Inscrição',renovacao:'Renovação'};
+    var fm=''; try{ fm=(window.Fin&&window.Fin.familia)?window.Fin.familia(p):(p.familia||''); }catch(e){}
+    if(fm==='avulso' && p.obs) return String(p.obs);
+    if(M[tp]) return M[tp];
+    return tp?(tp.charAt(0).toUpperCase()+tp.slice(1)):'Outros';
+  }
+  function dadosBal(){
+    var R=window.__receita(), C=window.__cobrancaPropinas(), completo=(B.ini===1&&B.fim===12);
+    var ms=[]; if(completo&&R.porMes[0].total) ms.push(0); for(var m=B.ini;m<=B.fim;m++) ms.push(m); if(completo&&R.porMes[13].total) ms.push(13);
+    var dm={}, despCat={}, nDesp=0;
+    despesasAno().forEach(function(d){ var k=mesDesp(d); if(k<B.ini||k>B.fim) return; var v=Number(d.valor)||0; dm[k]=(dm[k]||0)+v; var c=nomeCatDesp(d.categoria); despCat[c]=(despCat[c]||0)+v; nDesp++; });
+    var recCat={}, aConf=0, nConf=0, nRec=0;
+    pags().forEach(function(p){
+      if(!p) return; var m=window.__rcMes(p); if(ms.indexOf(m)<0) return;
+      if(String(p.estado||'')==='por_confirmar'){ aConf+=Number(p.valorTotal)||0; nConf++; return; }
+      if(!window.__rcConta(p)) return;
+      var c=catReceita(p); recCat[c]=(recCat[c]||0)+(Number(p.valorTotal)||0); nRec++;
+    });
+    var L=[], saldo=0, T={ rec:0, prop:0, taxas:0, outros:0, desp:0 };
+    ms.forEach(function(m){
+      var x=R.porMes[m], desp=dm[m]||0, res=x.total-desp; saldo+=res;
+      L.push({ m:m, rec:x.total, prop:x.propina, taxas:x.taxa_fixa, outros:x.avulso, desp:desp, res:res, saldo:saldo, cob:cobMes(C,m) });
+      T.rec+=x.total; T.prop+=x.propina; T.taxas+=x.taxa_fixa; T.outros+=x.avulso; T.desp+=desp;
+    });
+    T.res=T.rec-T.desp;
+    return { R:R, L:L, T:T, recCat:recCat, despCat:despCat, aConf:aConf, nConf:nConf, nRec:nRec, nDesp:nDesp, completo:completo,
+      cob:window.__taxaCobranca(B.ini, Math.min(B.fim,MAXM)), periodo:completo?('Ano lectivo '+R.ano):(B.ini===B.fim?(MESES[B.ini-1]+' de '+R.ano):(MESES[B.ini-1]+' a '+MESES[B.fim-1]+' de '+R.ano)) };
+  }
+  function painelCat(titulo, obj, cor){
+    var ks=Object.keys(obj).sort(function(a,b){ return obj[b]-obj[a]; }), tot=ks.reduce(function(s,k){ return s+obj[k]; },0);
+    return '<div class="card" style="flex:1;min-width:260px"><div class="ch"><span class="ct">'+esc(titulo)+'</span><span style="font-size:12px;font-weight:800;color:'+cor+'">'+fmt(tot)+' MZM</span></div><div class="cb">'
+      +(ks.length?ks.map(function(k){ var p=tot?Math.round(obj[k]*100/tot):0;
+        return '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;font-size:12px"><span>'+esc(k)+'</span><span style="font-family:var(--fm);font-weight:700">'+fmt(obj[k])+' <span style="color:var(--t3);font-weight:400">('+p+' %)</span></span></div>'
+          +'<div style="height:6px;background:var(--bg3);border-radius:99px;overflow:hidden;margin-top:3px"><div style="width:'+p+'%;height:100%;background:'+cor+'"></div></div></div>'; }).join('')
+        :'<div style="color:var(--t3);font-size:12px">Nada neste período.</div>')
+      +'</div></div>';
+  }
+  function tabelaBal(D){
+    var td='text-align:right;font-family:var(--fm)';
+    return '<div class="tw"><table><thead><tr><th>Mês</th><th style="text-align:right">Propinas</th><th style="text-align:right">Matrículas e inscrições</th><th style="text-align:right">Serviços e outros</th><th style="text-align:right">Receita</th><th style="text-align:right">Despesas</th><th style="text-align:right">Resultado</th><th style="text-align:right">Saldo acum.</th><th style="text-align:center" title="Propinas desse mês pagas ÷ (pagas + em dívida)">Cobrança de propinas</th></tr></thead><tbody>'
+      +D.L.map(function(r){ var fora=(r.m===0||r.m===13);
+        return '<tr'+(fora?' style="background:var(--bg3)"':'')+'><td style="font-weight:700">'+esc(window.__rcRotulo(r.m))+'</td>'
+          +'<td style="'+td+'">'+fmt(r.prop)+'</td><td style="'+td+'">'+fmt(r.taxas)+'</td><td style="'+td+'">'+fmt(r.outros)+'</td>'
+          +'<td style="'+td+';color:var(--g);font-weight:700">'+fmt(r.rec)+'</td>'
+          +'<td style="'+td+';color:var(--r)">'+(r.desp?fmt(r.desp):'—')+'</td>'
+          +'<td style="'+td+';font-weight:700;color:'+(r.res>=0?'var(--g)':'var(--r)')+'">'+(r.res>0?'+':'')+fmt(r.res)+'</td>'
+          +'<td style="'+td+';font-weight:700;color:'+(r.saldo>=0?'var(--a)':'var(--r)')+'">'+fmt(r.saldo)+'</td>'
+          +'<td style="text-align:center;font-size:11px;font-weight:700;color:'+corPct(r.cob)+'">'+(r.cob==null?'—':r.cob+' %')+'</td></tr>'; }).join('')
+      +'<tr style="font-weight:800;border-top:2px solid var(--b2)"><td>TOTAL</td><td style="text-align:right">'+fmt(D.T.prop)+'</td><td style="text-align:right">'+fmt(D.T.taxas)+'</td><td style="text-align:right">'+fmt(D.T.outros)+'</td><td style="text-align:right;color:var(--g)">'+fmt(D.T.rec)+'</td><td style="text-align:right;color:var(--r)">'+fmt(D.T.desp)+'</td><td style="text-align:right;color:'+(D.T.res>=0?'var(--g)':'var(--r)')+'">'+(D.T.res>0?'+':'')+fmt(D.T.res)+'</td><td></td><td style="text-align:center;color:'+corPct(D.cob)+'">'+D.cob+' %</td></tr>'
+      +'</tbody></table></div>';
+  }
+  function grafico(L){
+    var max=Math.max.apply(null, L.map(function(r){ return Math.max(r.rec,r.desp); }).concat([1]));
+    return '<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct">Receita e despesas por mês</span><span style="font-size:11px;color:var(--t2)"><span style="color:var(--g)">■</span> Receita <span style="color:var(--r);margin-left:8px">■</span> Despesas</span></div>'
+      +'<div class="cb" style="display:flex;gap:6px;align-items:flex-end;height:170px;overflow-x:auto">'
+      +L.map(function(r){ var hr=Math.round(r.rec/max*120), hd=Math.round(r.desp/max*120);
+        return '<div style="flex:1;min-width:38px;text-align:center"><div style="display:flex;gap:2px;align-items:flex-end;justify-content:center;height:124px">'
+          +'<div title="Receita de '+esc(window.__rcRotulo(r.m))+': '+fmt(r.rec)+' MZM" style="width:14px;height:'+hr+'px;background:var(--g);border-radius:3px 3px 0 0"></div>'
+          +'<div title="Despesas de '+esc(window.__rcRotulo(r.m))+': '+fmt(r.desp)+' MZM" style="width:14px;height:'+hd+'px;background:var(--r);border-radius:3px 3px 0 0"></div></div>'
+          +'<div style="font-size:10px;color:var(--t3);margin-top:4px">'+esc(window.__rcRotuloCurto(r.m))+'</div></div>'; }).join('')
+      +'</div></div>';
+  }
+  function rBalancete(){
+    var el=document.getElementById('balancete-u-c'); if(!el) return;
+    if(!pode()){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à direcção e à gestão financeira.</div>'; return; }
+    var D=dadosBal(), mesHoje=new Date().getMonth()+1;
+    var opt=function(v){ var o=''; for(var i=1;i<=12;i++) o+='<option value="'+i+'"'+(i===v?' selected':'')+'>'+MESES[i-1]+'</option>'; return o; };
+    var h='<div class="card" style="padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'
+      +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--t2);font-weight:600">De<select class="inp" onchange="window.__balU(this.value,null)">'+opt(B.ini)+'</select></label>'
+      +'<label style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--t2);font-weight:600">Até<select class="inp" onchange="window.__balU(null,this.value)">'+opt(B.fim)+'</select></label>'
+      +'<button class="btn btn-sm '+(D.completo?'btn-p':'btn-g')+'" onclick="window.__balU(1,12)">Ano completo</button>'
+      +'<button class="btn btn-sm '+(B.ini===mesHoje&&B.fim===mesHoje?'btn-p':'btn-g')+'" onclick="window.__balU('+mesHoje+','+mesHoje+')">Mês actual</button>'
+      +'<div style="flex:1"></div>'
+      +'<button class="btn btn-g btn-sm" onclick="window.__balUImprimir()"><i class="ti ti-printer"></i> Imprimir</button>'
+      +'<button class="btn btn-gr btn-sm" onclick="window.__balUExcel()"><i class="ti ti-download"></i> Excel</button></div>';
+    h+='<div style="font-size:12px;color:var(--t2);margin-bottom:10px"><i class="ti ti-calendar"></i> <b style="color:var(--t)">'+esc(D.periodo)+'</b> · '+D.nRec+' entrada(s) confirmada(s), '+D.nDesp+' despesa(s)</div>';
+    h+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+      +card('Receita', fmt(D.T.rec)+' MZM','var(--g)', D.completo&&D.R.antes?('inclui '+fmt(D.R.antes)+' recebidos antes de Janeiro'):'pagamentos confirmados')
+      +card('Despesas', fmt(D.T.desp)+' MZM','var(--r)')
+      +card('Resultado', (D.T.res>0?'+':'')+fmt(D.T.res)+' MZM', D.T.res>=0?'var(--g)':'var(--r)', D.T.res>=0?'receita − despesas':'défice')
+      +card('Cobrança de propinas', D.cob+' %', corPct(D.cob), 'pagas ÷ (pagas + em dívida)')
+      +(D.aConf?card('Por confirmar (fora da receita)', fmt(D.aConf)+' MZM','var(--am)', D.nConf+' pagamento(s) à espera do extracto'):'')
+      +'</div>';
+    h+=grafico(D.L);
+    h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct">Mês a mês</span></div>'+tabelaBal(D)
+      +'<div style="font-size:11px;color:var(--t3);padding:8px 12px">Receita = pagamentos confirmados, pelo dia em que entraram (os que esperam confirmação não contam). «Cobrança de propinas» = propinas desse mês pagas ÷ (pagas + em dívida), sem multas.</div></div>';
+    h+='<div style="display:flex;gap:14px;flex-wrap:wrap">'+painelCat('Receitas por categoria',D.recCat,'var(--g)')+painelCat('Despesas por categoria',D.despCat,'var(--r)')+'</div>';
+    el.innerHTML=h;
+  }
+  window.__balU=function(a,b){
+    if(a!=null) B.ini=Math.min(12,Math.max(1,parseInt(a,10)||1));
+    if(b!=null) B.fim=Math.min(12,Math.max(1,parseInt(b,10)||12));
+    if(B.fim<B.ini){ var x=B.ini; B.ini=B.fim; B.fim=x; }
+    rBalancete();
+  };
+  window.__balUExcel=function(){
+    if(!pode()) return;
+    function go(){
+      var D=dadosBal(), aoa=[[escola()+' — Balancete — '+D.periodo],[],['Mês','Propinas','Matrículas e inscrições','Serviços e outros','Receita','Despesas','Resultado','Saldo acumulado','Cobrança de propinas (%)']];
+      D.L.forEach(function(r){ aoa.push([window.__rcRotulo(r.m), Math.round(r.prop), Math.round(r.taxas), Math.round(r.outros), Math.round(r.rec), Math.round(r.desp), Math.round(r.res), Math.round(r.saldo), r.cob==null?'':r.cob]); });
+      aoa.push(['TOTAL', Math.round(D.T.prop), Math.round(D.T.taxas), Math.round(D.T.outros), Math.round(D.T.rec), Math.round(D.T.desp), Math.round(D.T.res), '', D.cob]);
+      if(D.aConf) aoa.push([],['Por confirmar (fora da receita)', Math.round(D.aConf)]);
+      var cat=[['Receitas por categoria','Valor (MT)']];
+      Object.keys(D.recCat).sort(function(a,b){ return D.recCat[b]-D.recCat[a]; }).forEach(function(k){ cat.push([k, Math.round(D.recCat[k])]); });
+      cat.push([],['Despesas por categoria','Valor (MT)']);
+      Object.keys(D.despCat).sort(function(a,b){ return D.despCat[b]-D.despCat[a]; }).forEach(function(k){ cat.push([k, Math.round(D.despCat[k])]); });
+      var wb=XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Mês a mês');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cat), 'Por categoria');
+      XLSX.writeFile(wb, 'Balancete_'+D.periodo.replace(/[^\wÀ-ú]+/g,'_')+'.xlsx');
+    }
+    if(window.XLSX) return go();
+    var s=document.createElement('script'); s.src='/vendor/xlsx-0.20.3.full.min.js'; s.onload=go; s.onerror=function(){ t('Não foi possível carregar o Excel'); }; document.head.appendChild(s);
+  };
+  window.__balUImprimir=function(){
+    if(!pode()) return;
+    var D=dadosBal();
+    var linhas=D.L.map(function(r){ return '<tr><td>'+esc(window.__rcRotulo(r.m))+'</td><td>'+fmt(r.prop)+'</td><td>'+fmt(r.taxas)+'</td><td>'+fmt(r.outros)+'</td><td><b>'+fmt(r.rec)+'</b></td><td>'+fmt(r.desp)+'</td><td>'+fmt(r.res)+'</td><td>'+fmt(r.saldo)+'</td><td>'+(r.cob==null?'—':r.cob+' %')+'</td></tr>'; }).join('');
+    function cat(o){ return Object.keys(o).sort(function(a,b){ return o[b]-o[a]; }).map(function(k){ return '<tr><td style="text-align:left">'+esc(k)+'</td><td>'+fmt(o[k])+'</td></tr>'; }).join('')||'<tr><td colspan="2">—</td></tr>'; }
+    var w=window.open('','_blank'); if(!w){ t('Permita janelas para imprimir'); return; }
+    w.document.write('<html><head><meta charset="utf-8"><title>Balancete</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:18px}h2{margin:0}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px;text-align:right}th{background:#eee}td:first-child,th:first-child{text-align:left}.k{display:flex;gap:18px;margin-top:8px}.k div{border:1px solid #999;padding:6px 10px}</style></head><body>'
+      +'<h2>'+esc(escola())+'</h2><div>Balancete — '+esc(D.periodo)+'</div>'
+      +'<div class="k"><div>Receita: <b>'+fmt(D.T.rec)+' MT</b></div><div>Despesas: <b>'+fmt(D.T.desp)+' MT</b></div><div>Resultado: <b>'+fmt(D.T.res)+' MT</b></div><div>Cobrança de propinas: <b>'+D.cob+' %</b></div>'+(D.aConf?'<div>Por confirmar: '+fmt(D.aConf)+' MT</div>':'')+'</div>'
+      +'<table><thead><tr><th>Mês</th><th>Propinas</th><th>Matrículas e inscrições</th><th>Serviços e outros</th><th>Receita</th><th>Despesas</th><th>Resultado</th><th>Saldo acum.</th><th>Cobrança</th></tr></thead><tbody>'+linhas
+      +'<tr><th>TOTAL</th><th>'+fmt(D.T.prop)+'</th><th>'+fmt(D.T.taxas)+'</th><th>'+fmt(D.T.outros)+'</th><th>'+fmt(D.T.rec)+'</th><th>'+fmt(D.T.desp)+'</th><th>'+fmt(D.T.res)+'</th><th></th><th>'+D.cob+' %</th></tr></tbody></table>'
+      +'<div style="display:flex;gap:18px"><table><thead><tr><th>Receitas por categoria</th><th>MT</th></tr></thead><tbody>'+cat(D.recCat)+'</tbody></table><table><thead><tr><th>Despesas por categoria</th><th>MT</th></tr></thead><tbody>'+cat(D.despCat)+'</tbody></table></div>'
+      +'<p style="color:#555">Receita = pagamentos confirmados. Emitido em '+new Date().toLocaleDateString('pt-PT')+'.</p></body></html>');
+    w.document.close(); setTimeout(function(){ try{ w.print(); }catch(e){} }, 300);
+  };
+
+  /* ════ ORÇAMENTO E PREVISÃO ════ */
+  function orc(){
+    try{ if(typeof CONFIG!=='undefined' && CONFIG.orcamento && !window.__orcHydrated){ window.ORCAMENTO_ANUAL=CONFIG.orcamento; window.__orcHydrated=true; } }catch(e){}
+    return window.ORCAMENTO_ANUAL||{};
+  }
+  function turmaDe(id){ try{ return (Array.isArray(TURMAS)?TURMAS:[]).find(function(x){ return x.id===id; })||null; }catch(e){ return null; } }
+  function classeDe(a){ var tm=turmaDe(a.turma); return tm?String(tm.classe):String(a.classe||'—'); }
+  function nomeClasse(c){ var tm=null; try{ tm=(Array.isArray(TURMAS)?TURMAS:[]).find(function(x){ return String(x.classe)===String(c); }); }catch(e){} return (tm&&tm.cl)||(/^\d+$/.test(String(c))?(c+'ª classe'):String(c)); }
+  function estadoP(p){ try{ return window.__estadoPropina?window.__estadoPropina(p):(p.st==='pago'?'pago':'divida'); }catch(e){ return 'divida'; } }
+  function porClasse(){
+    var M={};
+    alunos().forEach(function(a){
+      var c=classeDe(a), x=M[c]||(M[c]={ n:0, previsto:0, pago:0, divida:0, futuro:0 }); x.n++;
+      (a.propinas||[]).forEach(function(p,j){
+        var k=(p&&p.m)?(Number(p.m)-1):j; if(!p||k<0||k>=MAXM) return;
+        var e=estadoP(p), v=Number(p.v)||0; if(e==='isento'||p.st==='isento'||v<=0) return;
+        x.previsto+=v; if(e==='pago'||p.st==='pago') x.pago+=v; else if(e==='divida') x.divida+=v; else x.futuro+=v;
+      });
+    });
+    return Object.keys(M).sort(function(a,b){ return (parseInt(a,10)||0)-(parseInt(b,10)||0) || a.localeCompare(b,'pt'); }).map(function(c){ var x=M[c]; x.classe=c; return x; });
+  }
+  function rOrcPrev(){
+    var el=document.getElementById('orcprev-c'); if(!el) return;
+    if(!pode()){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à direcção e à gestão financeira.</div>'; return; }
+    var R=window.__receita(), C=window.__cobrancaPropinas(), T=C.total, taxa=window.__taxaCobranca(1,MAXM)/100;
+    var porReceber=T.divida+T.futuro, provavel=R.total+porReceber*taxa, maximo=R.total+porReceber;
+    var o=orc(), nm=o.mesesLetivos||10;
+    var despOrc=(o.despesas||[]).reduce(function(s,d){ return s+((d.modo==='mensal')?(Number(d.valor)||0)*nm:(Number(d.valor)||0)); },0);
+    var DA=despesasAno(), despReal=DA.reduce(function(s,d){ return s+(Number(d.valor)||0); },0);
+    var anoHoje=new Date().getFullYear(), mesesPass=R.ano<anoHoje?12:R.ano>anoHoje?0:(new Date().getMonth()+1);
+    var despProj=mesesPass?Math.round(despReal/mesesPass*12):0;
+    var despFim=Math.max(despOrc, despProj, despReal);
+    var resPrev=provavel-despFim;
+    var podeEditar=['gestor','director'].indexOf(papel())>=0, iniciado=!!o.criadoPor;
+    var h='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+      +card('Receita até hoje', fmt(R.total)+' MZM','var(--g)','pagamentos confirmados do ano lectivo '+R.ano)
+      +card('Receita prevista no fim do ano', fmt(provavel)+' MZM','var(--a)','se a cobrança continuar a '+Math.round(taxa*100)+' %')
+      +card('Despesas previstas no ano', fmt(despFim)+' MZM','var(--r)', despOrc&&despFim===despOrc?'orçamento de despesas':'ao ritmo das despesas até hoje')
+      +card('Resultado previsto', (resPrev>0?'+':'')+fmt(resPrev)+' MZM', resPrev>=0?'var(--g)':'var(--r)','receita prevista − despesas previstas')
+      +'</div>';
+    /* 1 · receita prevista pelos alunos matriculados */
+    var cls=porClasse(), td='text-align:right;font-family:var(--fm)';
+    h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct"><i class="ti ti-school"></i> Receita prevista — pelos alunos matriculados</span><span style="font-size:11px;color:var(--t2)">'+alunos().length+' alunos · propinas de Janeiro a Novembro, com bolsas</span></div>'
+      +'<div class="tw"><table><thead><tr><th>Classe</th><th style="text-align:center">Alunos</th><th style="text-align:right">Propinas do ano</th><th style="text-align:right" title="Valor das propinas já liquidadas">Liquidadas</th><th style="text-align:right">Em dívida</th><th style="text-align:right">Por vencer</th><th style="text-align:center">Cobrança</th></tr></thead><tbody>'
+      +cls.map(function(x){ var c=(x.pago+x.divida)?pct(x.pago,x.pago+x.divida):null;
+        return '<tr><td style="font-weight:700">'+esc(nomeClasse(x.classe))+'</td><td style="text-align:center">'+x.n+'</td><td style="'+td+'">'+fmt(x.previsto)+'</td><td style="'+td+';color:var(--g)">'+fmt(x.pago)+'</td><td style="'+td+';color:var(--r)">'+(x.divida?fmt(x.divida):'—')+'</td><td style="'+td+';color:var(--t2)">'+(x.futuro?fmt(x.futuro):'—')+'</td><td style="text-align:center;font-weight:700;color:'+corPct(c)+'">'+(c==null?'—':c+' %')+'</td></tr>'; }).join('')
+      +'<tr style="font-weight:800;border-top:2px solid var(--b2)"><td>TOTAL</td><td style="text-align:center">'+alunos().length+'</td><td style="text-align:right">'+fmt(T.previsto)+'</td><td style="text-align:right;color:var(--g)">'+fmt(T.pago)+'</td><td style="text-align:right;color:var(--r)">'+fmt(T.divida)+'</td><td style="text-align:right">'+fmt(T.futuro)+'</td><td style="text-align:center;color:'+corPct(Math.round(taxa*100))+'">'+Math.round(taxa*100)+' %</td></tr>'
+      +'</tbody></table></div>'
+      +'<div class="cb" style="border-top:1px solid var(--b)">'
+      +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>Já recebido (propinas, matrículas, inscrições e serviços)</span><b style="font-family:var(--fm)">'+fmt(R.total)+' MZM</b></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>Propinas ainda por receber (em dívida + por vencer)</span><b style="font-family:var(--fm)">'+fmt(porReceber)+' MZM</b></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;color:var(--t2)"><span>Se todos pagarem tudo</span><b style="font-family:var(--fm)">'+fmt(maximo)+' MZM</b></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:14px;padding:6px 0;color:var(--a);font-weight:800;border-top:1px solid var(--b)"><span>Previsão realista (cobrança a '+Math.round(taxa*100)+' %)</span><span style="font-family:var(--fm)">'+fmt(provavel)+' MZM</span></div>'
+      +'<div style="font-size:11px;color:var(--t3);margin-top:4px">«Liquidadas» conta cada propina pelo seu valor; o recebido pode ser menor por causa dos descontos de pagamento antecipado (anual, semestral, trimestral) e dos pagamentos ainda por confirmar.</div>'
+      +(R.aConfirmar?'<div style="font-size:11px;color:var(--am);margin-top:4px">Há ainda '+fmt(R.aConfirmar)+' MZM por confirmar ('+R.nAConfirmar+' pagamento(s)) — entram na receita quando o extracto os confirmar.</div>':'')
+      +'</div></div>';
+    /* 2 · cobrança mês a mês */
+    h+='<div class="card" style="margin-bottom:14px"><div class="ch"><span class="ct"><i class="ti ti-chart-bar"></i> Cobrança de propinas mês a mês</span><span style="font-size:11px;color:var(--t2)">pagas ÷ (pagas + em dívida)</span></div><div class="cb"><div style="display:flex;gap:4px;flex-wrap:wrap">'
+      +C.meses.map(function(x,i){ var p=cobMes(C,i+1), cor=p==null?'var(--bg3)':corPct(p);
+        return '<div title="'+MESES[i]+': '+(p==null?'por vencer':p+' % pago')+'" style="width:52px;padding:5px 0;border-radius:6px;background:'+cor+';color:'+(p==null?'var(--t3)':'#fff')+';text-align:center;font-size:10px;font-weight:700">'+M3[i]+'<br>'+(p==null?'—':p+'%')+'</div>'; }).join('')
+      +'</div></div></div>';
+    /* 3 · despesas face ao orçamento */
+    var esperado=despOrc?Math.round(despOrc*mesesPass/12):0, pctGasto=despOrc?pct(despReal,despOrc):null, acima=despOrc&&despReal>esperado*1.05;
+    var linhasOrc=(o.despesas||[]).filter(function(d){ return Number(d.valor)>0; }).map(function(d){ var an=(d.modo==='mensal')?(Number(d.valor)||0)*nm:(Number(d.valor)||0);
+      return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:1px solid var(--b)"><span>'+esc(d.label||'Despesa')+(d.modo==='mensal'?' <span style="color:var(--t3);font-size:11px">('+fmt(d.valor)+' × '+nm+' meses)</span>':'')+'</span><b style="font-family:var(--fm)">'+fmt(an)+'</b></div>'; }).join('');
+    h+='<div class="card"><div class="ch"><span class="ct"><i class="ti ti-receipt"></i> Despesas face ao orçamento</span>'
+      +(podeEditar?'<button class="btn btn-p btn-sm" onclick="window.__orcPrevEditar()"><i class="ti ti-edit"></i> '+(iniciado?'Editar orçamento de despesas':'Definir orçamento de despesas')+'</button>':'')+'</div><div class="cb">'
+      +(despOrc
+        ? linhasOrc
+          +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;font-weight:800"><span>Orçamento de despesas do ano</span><span style="font-family:var(--fm)">'+fmt(despOrc)+' MZM</span></div>'
+          +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>Gasto até hoje</span><b style="font-family:var(--fm);color:var(--r)">'+fmt(despReal)+' MZM ('+pctGasto+' %)</b></div>'
+          +'<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;color:var(--t2)"><span>Esperado até esta altura ('+mesesPass+' de 12 meses)</span><b style="font-family:var(--fm)">'+fmt(esperado)+' MZM</b></div>'
+          +'<div class="ib-box '+(acima?'ib-am':'ib-g')+'" style="margin-top:10px"><i class="ti '+(acima?'ti-alert-triangle':'ti-circle-check')+'"></i> '+(acima?'As despesas estão <b>acima do ritmo do orçamento</b>.':'As despesas estão <b>dentro do orçamento</b> para esta altura do ano.')+'</div>'
+        : '<div style="font-size:13px;padding:4px 0">Gasto até hoje: <b style="color:var(--r)">'+fmt(despReal)+' MZM</b> · ao ritmo actual, <b>'+fmt(despProj)+' MZM</b> no ano.</div>'
+          +'<div class="ib-box ib-blue" style="margin-top:8px"><i class="ti ti-info-circle"></i> Ainda não há orçamento de despesas. '+(podeEditar?'Defina-o para comparar o que se gasta com o que estava previsto.':'A direcção ainda não o definiu.')+'</div>')
+      +'</div></div>';
+    h+='<div style="font-size:11px;color:var(--t3);margin-top:10px">A receita prevista calcula-se sempre dos alunos matriculados e das suas propinas reais (com bolsas); os números de alunos do orçamento antigo já não entram nas contas.</div>';
+    el.innerHTML=h;
+  }
+  window.__orcPrevEditar=function(){
+    if(['gestor','director'].indexOf(papel())<0) return;
+    try{ orc(); if(typeof window.abrirEditorOrcamento==='function') window.abrirEditorOrcamento(); else t('Editor do orçamento indisponível'); }catch(e){ t('Erro: '+(e&&e.message)); }
+  };
+  /* depois de guardar o orçamento, o editor antigo chama rOrcamento(): redesenhar aqui */
+  function instalarROrc(){
+    if(typeof window.rOrcamento==='function' && window.rOrcamento.__orcPrev) return;
+    var ant=window.rOrcamento;
+    var n=function(){ var v=document.getElementById('v-orcprev'); if(v&&v.classList.contains('on')) return rOrcPrev(); if(typeof ant==='function') return ant.apply(this, arguments); };
+    n.__orcPrev=true; window.rOrcamento=n;
+  }
+  instalarROrc(); setInterval(instalarROrc, 3000);
+
+  /* ── navegação ── */
+  var ABRE_BAL={ 'balancete-u':1, 'balancete':1, 'fluxo-caixa':1 }, ABRE_ORC={ 'orcamento-prev':1, 'orcamento':1, 'previsao-receita':1 };
+  function abrirBal(){ mostrar('v-balancete-u',['fg-balancete','si-balancete'],'balancete-u',rBalancete); }
+  function abrirOrc(){ mostrar('v-orcprev',['fg-orc'],'orcamento-prev',rOrcPrev); }
+  window.__abrirBalancete=abrirBal; window.__abrirOrcPrev=abrirOrc;
+  function embrulharGo(){
+    if(typeof window.go!=='function' || window.go.__relArr) return;
+    var ant=window.go;
+    var novo=function(id){
+      if(ABRE_BAL[id]){ abrirBal(); return; }
+      if(ABRE_ORC[id]){ abrirOrc(); return; }
+      return ant.apply(this, arguments);
+    };
+    Object.keys(ant).forEach(function(k){ try{ novo[k]=ant[k]; }catch(e){} }); novo.__relArr=true;
+    window.go=novo; try{ go=novo; }catch(e){}
+  }
+  embrulharGo(); setInterval(embrulharGo, 2000);
+  /* o separador antigo «Balancete» dentro de Pagamentos também abre o ecrã novo */
+  function embrulharPagTab(){
+    if(typeof window.pagTab!=='function' || window.pagTab.__relArr) return;
+    var ant=window.pagTab;
+    var novo=function(id){ if(id==='balancete'){ abrirBal(); return; } return ant.apply(this, arguments); };
+    Object.keys(ant).forEach(function(k){ try{ novo[k]=ant[k]; }catch(e){} }); novo.__relArr=true;
+    window.pagTab=novo; try{ pagTab=novo; }catch(e){}
+  }
+  embrulharPagTab(); setInterval(embrulharPagTab, 2000);
+  /* quem ainda chamar os desenhos antigos (depois de gravar, recarregar…) actualiza o ecrã novo, sem mudar de ecrã */
+  function visivel(id){ var v=document.getElementById(id); return !!(v&&v.classList.contains('on')); }
+  window.rFluxoCaixa=function(){ if(visivel('v-balancete-u')) rBalancete(); };
+  window.rPrevisaoReceita=function(){ if(visivel('v-orcprev')) rOrcPrev(); };
+})();
 </script>
 </body>
 </html>
