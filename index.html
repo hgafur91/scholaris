@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.295</span>
+    <span class="logo-ver">v6.296</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -53598,7 +53598,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
 })();
 </script>
 <script>
-/* ═══ v6.295 — RELATÓRIOS ACADÉMICOS (Gestão Académica) ═══
+/* ═══ v6.296 — RELATÓRIOS ACADÉMICOS (Gestão Académica) ═══
    Uma só caixa «Relatório», filtros, pré-visualização, Excel e PDF — igual ao Exportar Relatórios.
      · lista       — lista nominal por turma (com encarregado e contacto)
      · efectivos   — mapa estatístico de efectivos (turma/classe × sexo, lotação)
@@ -53811,31 +53811,33 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var C={};
     FALTAS.forEach(function(r){ if(tr && String(r.trimestre||1)!==tr) return; var a=byDb[r.aluno_id]; if(!a) return;
       if(f.turma&&a.turma!==f.turma) return; if(f.classe&&classeDe(a)!==f.classe) return;
-      var x=C[a.id]||(C[a.id]={a:a,inj:0,jus:0}); if(r.justif||r.tipo==='J') x.jus++; else x.inj++; });
+      var x=C[a.id]||(C[a.id]={a:a,inj:0,jus:0,atr:0});
+      if(r.tipo==='A') x.atr++; else if(r.justif||r.tipo==='J') x.jus++; else x.inj++; });   /* tipo A = atraso: conta à parte */
     if(!FALTAS.length) return {aviso:'Ainda não há faltas registadas para esta escola. Quando os professores ou os directores de turma marcarem faltas, aparecem aqui.'};
     function sit(a){ try{ var z=window.calcFaltas?window.calcFaltas(a.id):null; return z?(z.excluido?'Passou o limite':z.emRisco?'Perto do limite':'Normal'):'—'; }catch(e){ return '—'; } }
     var corSit=function(r,ci,col){ if(ci===col) return r[ci]==='Passou o limite'?'dv':r[ci]==='Perto do limite'?'am':''; return ''; };
+    var NOTA_LIM='A situação segue a regra da escola: faltas injustificadas a partir de '+((CONFIG&&CONFIG.faltasMaxPct)||25)+' % das aulas já marcadas no livro de ponto da turma = passou o limite; a partir de 3/4 disso = perto do limite. Atrasos não contam como faltas.';
     if(modo==='turma'){
-      var G={}, tot={al:0,cf:0,inj:0,jus:0,r:0,x:0};
-      filtraAl(f).forEach(function(a){ var g=G[a.turma]||(G[a.turma]={al:0,cf:0,inj:0,jus:0,r:0,x:0}); g.al++; var c=C[a.id]; if(c){ g.cf++; g.inj+=c.inj; g.jus+=c.jus; }
+      var G={}, tot={al:0,cf:0,inj:0,jus:0,atr:0,r:0,x:0};
+      filtraAl(f).forEach(function(a){ var g=G[a.turma]||(G[a.turma]={al:0,cf:0,inj:0,jus:0,atr:0,r:0,x:0}); g.al++; var c=C[a.id]; if(c){ if(c.inj+c.jus) g.cf++; g.inj+=c.inj; g.jus+=c.jus; g.atr+=c.atr; }
         var s=sit(a); if(s==='Passou o limite') g.x++; else if(s==='Perto do limite') g.r++; });
       var L=turmas().filter(function(x){ return G[x.id]; }).map(function(x){ var g=G[x.id]; Object.keys(tot).forEach(function(k){ tot[k]+=g[k]; });
-        return [x.id, g.al, g.cf, g.inj, g.jus, g.inj+g.jus, g.al?r1((g.inj+g.jus)/g.al):0, g.r, g.x]; });
+        return [x.id, g.al, g.cf, g.inj, g.jus, g.inj+g.jus, g.atr, g.al?r1((g.inj+g.jus)/g.al):0, g.r, g.x]; });
       return { titulo:'Faltas por turma — '+(tr?(tr+'º trimestre'):'ano todo'),
-        cab:['Turma','Alunos','Com faltas','Injustificadas','Justificadas','Total','Faltas por aluno','Perto do limite','Passaram o limite'], linhas:L,
-        totais:['TOTAL',tot.al,tot.cf,tot.inj,tot.jus,tot.inj+tot.jus,tot.al?r1((tot.inj+tot.jus)/tot.al):0,tot.r,tot.x],
-        cor:function(r,ci){ if(ci===8&&r[8]>0) return 'neg'; return ''; },
-        resumo:[['Faltas',tot.inj+tot.jus],['Injustificadas',tot.inj],['Justificadas',tot.jus],['Passaram o limite',tot.x]],
-        nota:'«Perto do limite» e «Passaram o limite» usam a regra da escola ('+((CONFIG&&CONFIG.faltasMaxPct)||25)+' % de faltas injustificadas no ano).' };
+        cab:['Turma','Alunos','Com faltas','Injustificadas','Justificadas','Total faltas','Atrasos','Faltas por aluno','Perto do limite','Passaram o limite'], linhas:L,
+        totais:['TOTAL',tot.al,tot.cf,tot.inj,tot.jus,tot.inj+tot.jus,tot.atr,tot.al?r1((tot.inj+tot.jus)/tot.al):0,tot.r,tot.x],
+        cor:function(r,ci){ if(ci===9&&r[9]>0) return 'neg'; return ''; },
+        resumo:[['Faltas',tot.inj+tot.jus],['Injustificadas',tot.inj],['Justificadas',tot.jus],['Atrasos',tot.atr],['Passaram o limite',tot.x]],
+        nota:NOTA_LIM };
     }
-    var L2=Object.keys(C).map(function(k){ return C[k]; }).sort(function(x,y){ return y.inj-x.inj || (y.inj+y.jus)-(x.inj+x.jus); });
+    var L2=Object.keys(C).map(function(k){ return C[k]; }).sort(function(x,y){ return y.inj-x.inj || (y.inj+y.jus)-(x.inj+x.jus) || y.atr-x.atr; });
     if(f.so==='limite') L2=L2.filter(function(x){ return sit(x.a)!=='Normal'; });
     return { titulo:'Faltas por aluno — '+(tr?(tr+'º trimestre'):'ano todo')+(f.turma?(' — Turma '+f.turma):''),
-      cab:['Nome','Nº','Turma','Injustificadas','Justificadas','Total','Situação no ano','Encarregado','Contacto'],
-      linhas:L2.map(function(x){ var e=encDe(x.a); return [x.a.nome, x.a.num||'', x.a.turma||'', x.inj, x.jus, x.inj+x.jus, sit(x.a), e.nome||'—', e.tel||'—']; }),
-      cor:function(r,ci){ return corSit(r,ci,6); },
-      resumo:[['Alunos com faltas',L2.length],['Injustificadas',L2.reduce(function(s,x){ return s+x.inj; },0)],['Justificadas',L2.reduce(function(s,x){ return s+x.jus; },0)]],
-      nota:'Só aparecem alunos com pelo menos uma falta no período escolhido.' };
+      cab:['Nome','Nº','Turma','Injustificadas','Justificadas','Total faltas','Atrasos','Situação no ano','Encarregado','Contacto'],
+      linhas:L2.map(function(x){ var e=encDe(x.a); return [x.a.nome, x.a.num||'', x.a.turma||'', x.inj, x.jus, x.inj+x.jus, x.atr, sit(x.a), e.nome||'—', e.tel||'—']; }),
+      cor:function(r,ci){ return corSit(r,ci,7); },
+      resumo:[['Alunos com faltas ou atrasos',L2.length],['Injustificadas',L2.reduce(function(s,x){ return s+x.inj; },0)],['Justificadas',L2.reduce(function(s,x){ return s+x.jus; },0)],['Atrasos',L2.reduce(function(s,x){ return s+x.atr; },0)]],
+      nota:'Só aparecem alunos com pelo menos uma falta ou atraso no período escolhido. '+NOTA_LIM };
   }
 
   /* ════ 6. Notas por lançar ════ */
