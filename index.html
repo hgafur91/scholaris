@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.297</span>
+    <span class="logo-ver">v6.298</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -45871,6 +45871,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
     var n=0; facts().forEach(function(f){ if(f.aluno_num===(a.num||'') && f.estado==='emitida'){ mudarEstado(f,'substituida'); n++; } });
     if(n) avisar(n+' factura(s) em aberto passaram a substituídas ('+motivo+'). A próxima emissão sai com nº novo.');
   }
+  window.__substituirFacturasAbertas=substituirAbertas;
   ['__guardarMultaAcordo','__removerMultaAcordo'].forEach(function(nome){
     var _o=window[nome]; if(typeof _o!=='function') return;
     window[nome]=function(aid){
@@ -54325,5 +54326,152 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   embrulharGo(); setInterval(embrulharGo, 2000);
 })();
 </script>
+<script>
+/* ═══ v6.298 — PERDÃO / ACORDO DE MULTA PARA TODOS + CONFIGURAÇÃO SEM ATROPELOS ═══
+   · Os acordos e perdões de multa passam da configuração (CONFIG.multaAcordos,
+     uma cópia por sessão) para a tabela multa_acordos: o que o gestor perdoa
+     aparece logo à secretaria. Gravar/anular por RPC (direcção); liquidar ao
+     registar o pagamento (também a secretaria). Lidos ao entrar, de 30 em 30 s,
+     ao voltar à janela e ao abrir o pagamento.
+   · Gravar a configuração passa a gravar só as chaves que ESTA sessão mudou,
+     por cima da versão actual da base — antes, cada gravação (ex.: o nº de
+     recibo ao registar um pagamento) reescrevia tudo com a cópia da sessão e
+     apagava o que os outros tinham mudado. ═══════════════════════════════ */
+(function(){
+  if(window.__acordos298) return; window.__acordos298=true;
+  function demo(){ return !window._supabase || !window._escolaId || window._escolaId==='escola_demo'; }
+  function sb(){ return window._supabase; }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function fmt(n){ try{ return Math.round(n||0).toLocaleString('pt-PT'); }catch(e){ return String(n||0); } }
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function isDG(){ return ['gestor','director','gestor-financeiro'].indexOf(papel())>=0; }
+  function alunoDe(aid){ try{ return (ALUNOS||[]).find(function(x){ return x.id===aid; })||null; }catch(e){ return null; } }
+
+  /* ── 1. Configuração: gravar só o que mudou ── */
+  var BASE=null, FILA=Promise.resolve();
+  function foto(cfg){ var b={}; Object.keys(cfg||{}).forEach(function(k){ try{ b[k]=JSON.stringify(cfg[k]); }catch(e){} }); return b; }
+  window.__configFoto=function(){ try{ if(typeof CONFIG!=='undefined') BASE=foto(CONFIG); }catch(e){} };
+  async function gravarConfig(){
+    if(demo() || typeof CONFIG==='undefined') return;
+    var mud={}, apag=[];
+    Object.keys(CONFIG).forEach(function(k){ var s; try{ s=JSON.stringify(CONFIG[k]); }catch(e){ return; } if(!BASE || s!==BASE[k]) mud[k]=true; });
+    if(BASE) Object.keys(BASE).forEach(function(k){ if(!(k in CONFIG)) apag.push(k); });
+    if(!Object.keys(mud).length && !apag.length) return;
+    var r=await sb().from('escolas').select('config').eq('id',window._escolaId).single();
+    if(r.error){ console.warn('[configuração] não li a versão actual:', r.error.message); return; }
+    var fresco=(r.data&&r.data.config&&typeof r.data.config==='object')?r.data.config:{};
+    var antes=foto(fresco);
+    Object.keys(mud).forEach(function(k){ fresco[k]=CONFIG[k]; });
+    apag.forEach(function(k){ delete fresco[k]; });
+    var u=await sb().from('escolas').update({config:fresco}).eq('id',window._escolaId).select('id');
+    if(u.error || !(u.data&&u.data.length)){ console.warn('[configuração] não gravou:', u.error?u.error.message:'sem permissão'); return; }
+    /* trazer para esta sessão o que os outros mudaram e esta não tocou */
+    Object.keys(fresco).forEach(function(k){ if(!mud[k] && (!BASE || antes[k]!==BASE[k])) CONFIG[k]=fresco[k]; });
+    BASE=foto(fresco);
+  }
+  window.__persistConfigSilent=function(){ FILA=FILA.then(gravarConfig, gravarConfig).catch(function(e){ console.warn('[configuração]', e); }); return FILA; };
+  window.saveConfigToFirestore=async function(){
+    if(demo()){ t('Modo demo — configurações não são guardadas na cloud'); return; }
+    await window.__persistConfigSilent(); t('Configurações guardadas na cloud!');
+  };
+  try{ saveConfigToFirestore=window.saveConfigToFirestore; }catch(e){}
+
+  /* ── 2. Acordos de multa a partir da tabela ── */
+  var CACHE={}, CARREGADO=false;
+  function deLinha(r){ return { valorOriginal:Number(r.valor_original)||0, valorAprovado:Number(r.valor_aprovado)||0, motivo:r.motivo||'', por:r.por||'', em:r.em, estado:r.estado, _id:r.id }; }
+  async function carregarAcordos(alunoId){
+    if(demo()) return false;
+    var q=sb().from('multa_acordos').select('id,aluno_id,valor_original,valor_aprovado,motivo,por,em,estado').eq('escola_id',window._escolaId).eq('estado','pendente');
+    if(alunoId) q=q.eq('aluno_id',alunoId);
+    var r=await q.limit(1000);
+    if(r.error){ console.warn('[acordos de multa]', r.error.message); return false; }
+    var antes=JSON.stringify(alunoId?(CACHE[alunoId]||null):CACHE);
+    if(alunoId){ delete CACHE[alunoId]; } else { CACHE={}; }
+    (r.data||[]).forEach(function(l){ CACHE[l.aluno_id]=deLinha(l); });
+    CARREGADO=true;
+    return antes!==JSON.stringify(alunoId?(CACHE[alunoId]||null):CACHE);
+  }
+  window.__carregarAcordosMulta=carregarAcordos;
+  var _getOrig=window.__getMultaAcordo;
+  window.__getMultaAcordo=function(a){
+    if(demo()) return (typeof _getOrig==='function')?_getOrig(a):null;
+    return (a && a._dbId && CACHE[a._dbId]) || null;
+  };
+
+  /* a lista de facturas em aberto é substituída quando o acordo muda (como antes) */
+  function substituir(aid, motivo){ try{ if(typeof window.__substituirFacturasAbertas==='function') window.__substituirFacturasAbertas(aid, motivo); }catch(e){} }
+
+  var _guardarOrig=window.__guardarMultaAcordo, _removerOrig=window.__removerMultaAcordo, _liquidarOrig=window.__liquidarMultaAcordo;
+  window.__guardarMultaAcordo=async function(aid){
+    if(demo()) return _guardarOrig && _guardarOrig.apply(this, arguments);
+    if(!isDG()){ t('Só a direcção pode acordar ou perdoar multas'); return; }
+    var a=alunoDe(aid); if(!a||!a._dbId) return;
+    var orig=window.__multaTotalAluno(a);
+    var v=parseFloat((document.getElementById('ma-valor')||{}).value); if(isNaN(v)||v<0) v=0;
+    if(v>orig){ t('O valor acordado não pode ser maior que a multa actual ('+fmt(orig)+' MZM).'); return; }
+    var motivo=String((document.getElementById('ma-motivo')||{}).value||'').trim().slice(0,300);
+    var r=await sb().rpc('multa_acordo_gravar',{p_aluno:a._dbId,p_original:Math.round(orig),p_aprovado:Math.round(v),p_motivo:motivo});
+    if(r.error){ t('Não foi possível guardar o acordo: '+r.error.message); return; }
+    CACHE[a._dbId]={ valorOriginal:Math.round(orig), valorAprovado:Math.round(v), motivo:motivo, por:(r.data&&r.data.por)||'', em:new Date().toISOString(), estado:'pendente', _id:r.data&&r.data.id };
+    var m=document.getElementById('m-multa-acordo'); if(m) m.remove();
+    substituir(aid,'acordo de multa');
+    if(typeof window.rMultas==='function') window.rMultas();
+    t(v===0?'Multa perdoada — toda a equipa já vê a propina sem multa.':'Acordo guardado: multa de '+fmt(v)+' MZM. Já aparece a toda a equipa no registo de pagamento.');
+  };
+  window.__removerMultaAcordo=async function(aid){
+    if(demo()) return _removerOrig && _removerOrig.apply(this, arguments);
+    if(!isDG()){ t('Sem permissão'); return; }
+    var a=alunoDe(aid); if(!a||!a._dbId) return;
+    var r=await sb().rpc('multa_acordo_remover',{p_aluno:a._dbId});
+    if(r.error){ t('Não foi possível anular: '+r.error.message); return; }
+    delete CACHE[a._dbId];
+    substituir(aid,'acordo removido');
+    if(typeof window.rMultas==='function') window.rMultas();
+    t('Acordo removido — volta a valer a multa cheia.');
+  };
+  window.__liquidarMultaAcordo=function(a, pagId){
+    if(demo()) return _liquidarOrig && _liquidarOrig.apply(this, arguments);
+    if(!a||!a._dbId||!CACHE[a._dbId]) return;
+    delete CACHE[a._dbId];
+    /* a multa dos meses ainda por pagar fica perdoada (como antes) */
+    try{ (a.propinas||[]).forEach(function(p){ if(p&&p.st==='multa'){ p.multaPct=0; p.multaIsenta=true; p.st='npago'; } }); }catch(e){}
+    sb().rpc('multa_acordo_liquidar',{p_aluno:a._dbId,p_pagamento:String(pagId||'')}).then(function(r){
+      if(r.error){ console.warn('[acordos de multa] liquidar:', r.error.message); t('Aviso: o acordo de multa não ficou marcado como liquidado — avise a direcção.'); }
+    });
+  };
+
+  /* ── 3. Pagamento: confirmar o acordo do aluno na base ao abrir ── */
+  function embrulharPagamento(){
+    var base=window.abrirRegistarPagamento; if(typeof base!=='function' || base.__acordos) return;
+    var novo=function(alunoId){
+      var r=base.apply(this, arguments);
+      if(!demo()){
+        var a=alunoDe(alunoId);
+        if(a&&a._dbId) carregarAcordos(a._dbId).then(function(mudou){
+          if(!mudou) return;
+          /* reabrir com o acordo novo, mantendo os meses já escolhidos */
+          var sel=[]; try{ if(typeof _pagMesesSel!=='undefined'&&_pagMesesSel) sel=Array.from(_pagMesesSel); }catch(e){}
+          try{ base.call(window, alunoId); sel.forEach(function(mi){ _pagMesesSel.add(mi); }); if(typeof updatePagValor==='function') updatePagValor(); }catch(e){}
+          t('Acordo de multa actualizado pela direcção — confira os meses a pagar.');
+        });
+      }
+      return r;
+    };
+    novo.__acordos=true; window.abrirRegistarPagamento=novo; try{ abrirRegistarPagamento=novo; }catch(e){}
+  }
+  embrulharPagamento(); setInterval(embrulharPagamento, 3000);
+
+  /* ── 4. Carregar ao entrar, periodicamente e ao voltar à janela ── */
+  (function embrulharLoader(){
+    var base=window.loadDadosEscola; if(typeof base!=='function' || base.__acordos) return;
+    var novo=async function(){ var r=await base.apply(this, arguments); try{ window.__configFoto(); await carregarAcordos(); }catch(e){ console.warn('[acordos de multa]', e); } return r; };
+    novo.__acordos=true; window.loadDadosEscola=novo; try{ loadDadosEscola=novo; }catch(e){}
+  })();
+  setTimeout(function(){ if(!BASE) window.__configFoto(); if(!CARREGADO && !demo()) carregarAcordos(); }, 3000);
+  setInterval(function(){ if(!demo() && CARREGADO && document.visibilityState==='visible') carregarAcordos(); }, 30000);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && !demo()) carregarAcordos(); });
+})();
+</script>
+
 </body>
 </html>
