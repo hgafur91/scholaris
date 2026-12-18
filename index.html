@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.296</span>
+    <span class="logo-ver">v6.297</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -4640,7 +4640,7 @@ function openAluno(id){
   const a=ALUNOS.find(x=>x.id===id);if(!a)return;
   // Garantir campos financeiros (calculados a partir das propinas)
   // v6.59: saldo = só propinas EM DÍVIDA (vencidas e não pagas). Antes somava também os meses futuros.
-  try{ if(typeof a.saldo!=='number'){ const _div=(a.propinas||[]).filter(p=>(window.__estadoPropina?window.__estadoPropina(p):(p.st==='npago'?'divida':p.st))==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0); a.saldo=-_div; } if(typeof a.adiant!=='number') a.adiant=0; }catch(_e){ a.saldo=a.saldo||0; a.adiant=a.adiant||0; }
+  try{ if(typeof a.saldo!=='number'){ const _div=(a.propinas||[]).filter(p=>(window.__estadoPropina?window.__estadoPropina(p):(p.st==='npago'?'divida':p.st))==='divida').reduce((s,p)=>s+(p.v||0),0); a.saldo=-_div; } if(typeof a.adiant!=='number') a.adiant=0; }catch(_e){ a.saldo=a.saldo||0; a.adiant=a.adiant||0; }
   if(!Array.isArray(a.docs)) a.docs=[];
   curAlunoId=id;const i=ALUNOS.indexOf(a),c=gc(i);
   go('aluno-p');
@@ -5834,7 +5834,8 @@ function rPropTurmas(){
     const comDiv=al.filter(a=>a.propinas.some(p=>_ep(p)==='divida')).length;
     const totP=al.reduce((s,a)=>s+a.propinas.filter(p=>p.st==='pago').reduce((ss,p)=>ss+p.v,0),0);
     const totE=al.reduce((s,a)=>s+(window.__propAnual?window.__propAnual(a):0),0);
-    const totDiv=al.reduce((s,a)=>s+a.propinas.filter(p=>_ep(p)==='divida').reduce((ss,p)=>ss+(window.__totalProp?window.__totalProp(p):(p.v||getPropinaTurma(t.id))),0),0);
+    const totDiv=al.reduce((s,a)=>s+a.propinas.filter(p=>_ep(p)==='divida').reduce((ss,p)=>ss+(p.v||getPropinaTurma(t.id)),0),0);
+    const totMul=al.reduce((s,a)=>s+a.propinas.filter(p=>_ep(p)==='divida').reduce((ss,p)=>ss+(window.__multaDe?window.__multaDe(p):0),0),0);
     const pctT=totE>0?Math.min(100,Math.round(totP/totE*100)):0;
     return`<div class="tc" onclick="openPropTurma('${t.id}')">
       <div class="tc-num">${t.cl}${t.t}</div><div class="tc-nome">${t.curso}</div>
@@ -5842,7 +5843,7 @@ function rPropTurmas(){
       <div style="margin-top:10px">${comDiv?`<span class="badge ber" style="width:100%;justify-content:center">${comDiv} em atraso</span>`:`<span class="badge bok" style="width:100%;justify-content:center">Todos em dia</span>`}</div>
       <div style="margin-top:8px;height:5px;background:var(--bg3);border-radius:3px;overflow:hidden"><div style="height:100%;width:${pctT}%;background:var(--g)"></div></div>
       <div style="font-size:11px;color:var(--t2);margin-top:5px;text-align:center"><b style="color:var(--g)">${(totP/1000).toFixed(0)}K</b> <span style="color:var(--t3)">/ ${(totE/1000).toFixed(0)}K esperado</span></div>
-      <div style="font-size:11px;margin-top:4px;text-align:center;color:${totDiv>0?'var(--r)':'var(--t3)'}">${totDiv>0?`Em dívida: <b>${totDiv.toLocaleString()} MZM</b>`:'Sem dívidas'}</div>
+      <div style="font-size:11px;margin-top:4px;text-align:center;color:${totDiv>0?'var(--r)':'var(--t3)'}">${totDiv>0?`Dívida: <b>${totDiv.toLocaleString()} MZM</b>${totMul>0?` <span style="color:var(--am)">· multas ${totMul.toLocaleString()}</span>`:''}`:'Sem dívidas'}</div>
     </div>`;
   }).join('');
 }
@@ -5866,7 +5867,7 @@ function renderPropTabela(list){
   document.getElementById('tb-prop').innerHTML=list.map(a=>{
     const pago=a.propinas.filter(p=>p.st==='pago').reduce((s,p)=>s+p.v,0);
     const _ep=p=>(window.__estadoPropina?window.__estadoPropina(p):(p.st==='npago'?'divida':p.st));
-    const div=a.propinas.filter(p=>_ep(p)==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||getPropinaTurma(a.turma))),0);
+    const div=a.propinas.filter(p=>_ep(p)==='divida').reduce((s,p)=>s+(p.v||getPropinaTurma(a.turma)),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
     const m6=a.propinas.slice(0,6).map(p=>{var e=_ep(p);var cls=e==='pago'?'bok':e==='divida'?(p.st==='multa'?'bwn':'ber'):e==='isento'?'bok':'bne';var lt=e==='pago'?'P':e==='divida'?(p.st==='multa'?'M':'D'):e==='isento'?'I':'○';return`<td style="text-align:center"><span class="badge ${cls}" style="font-size:9px">${lt}</span></td>`;}).join('');
     return`<tr onclick="openPA(${a.id})"><td>${mkAv(a.nome,24,ALUNOS.indexOf(a),false)}</td><td style="font-family:var(--fm);font-size:11px;color:var(--t2)">${a.num}</td><td style="font-weight:700">${a.nome}</td>${m6}<td style="font-weight:700;color:var(--g)">${pago.toLocaleString()}</td><td style="font-weight:700;color:${div?'var(--r)':'var(--g)'}">${div?'-'+div.toLocaleString():'OK'}</td><td style="white-space:nowrap"><button class="btn btn-g btn-sm" onclick="event.stopPropagation();openPA(${a.id})">Gerir</button> ${['gestor','secretario'].includes(curRole)?`<button class="btn btn-p btn-sm" onclick="event.stopPropagation();curAlunoId=${a.id};gerarFactura()"><i class="ti ti-file-invoice"></i></button>`:''}</td></tr>`;
   }).join('');
@@ -5887,7 +5888,7 @@ function openPA(id){
   document.getElementById('pa-titulo').textContent='Propinas — '+a.nome;
   var _bl=document.getElementById('pa-base-lbl'); if(_bl) _bl.textContent=((typeof getPropinaTurma==='function'?getPropinaTurma(a.turma):0)||0).toLocaleString()+' MZM/mês'+((a.bolsaPct||0)>0?' · bolsa '+a.bolsaPct+'%':'');
   const pago=a.propinas.filter(p=>p.st==='pago').reduce((s,p)=>s+p.v,0);
-  const div=a.propinas.filter(p=>{var e=(window.__estadoPropina?window.__estadoPropina(p):p.st);return e==='divida';}).reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0);
+  const div=a.propinas.filter(p=>{var e=(window.__estadoPropina?window.__estadoPropina(p):p.st);return e==='divida';}).reduce((s,p)=>s+(p.v||0),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
   document.getElementById('pa-hero').innerHTML=`
     <div style="display:flex;gap:16px;align-items:center;margin-bottom:18px"><div style="width:56px;height:56px;border-radius:14px;background:${c}18;color:${c};display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex-shrink:0">${ini(a.nome)}</div><div><div style="font-size:18px;font-weight:800;color:var(--t);display:flex;align-items:center;gap:8px">${a.nome}${(window.__propCompleto&&window.__propCompleto(a))?`<span class="badge bok" style="font-size:10px"><i class="ti ti-circle-check"></i> Propina Completa</span>`:''}</div><div style="font-size:11px;color:var(--t2);font-family:var(--fm)">${a.num} · Turma ${a.turma} · Enc: ${a.enome||a.enc||a.encTel||'—'}${(a.enome&&a.enc)?(' ('+a.enc+')'):''}</div></div></div>
     <div class="pkpis"><div class="pkpi"><div class="pkpiv" style="color:var(--a)">${(window.__propAnual?window.__propAnual(a):a.propinas.slice(0,11).reduce((s,p)=>s+(p.v||0),0)).toLocaleString()}</div><div class="pkpil">Total Ano · 11 meses (MZM)</div></div><div class="pkpi"><div class="pkpiv" style="color:var(--g)">${pago.toLocaleString()}</div><div class="pkpil">Total Pago</div></div><div class="pkpi"><div class="pkpiv" style="color:${(window.__propFalta&&window.__propFalta(a)>0)?'var(--r)':'var(--g)'}">${(window.__propFalta?window.__propFalta(a):0).toLocaleString()}</div><div class="pkpil">Falta p/ Completar</div></div><div class="pkpi"><div class="pkpiv" style="color:var(--am)">${a.propinas.filter(p=>p.st==='multa').length}</div><div class="pkpil">Multas</div></div></div>`;
@@ -10366,7 +10367,7 @@ function renderPortalPresencas(a) {
 
 function renderPortalPropinas(a) {
   const totP = a.propinas.filter(p=>p.st==='pago').reduce((s,p)=>s+p.v,0);
-  const div  = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0);
+  const div  = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(p.v||0),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
   document.getElementById('portal-c').innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px">
       <div style="background:var(--card);border:1px solid var(--b);border-radius:var(--rad);padding:14px;text-align:center"><div style="font-size:20px;font-weight:800;color:var(--g);margin-bottom:4px">${totP.toLocaleString()} MZM</div><div style="font-size:11px;color:var(--t2)">Total Pago</div></div>
@@ -12258,7 +12259,7 @@ function rDashEnc() {
         ${filhos.map((a,i) => {
           const f   = calcFaltas(a.id);
           const med = calcMediaGeralAluno(a.id);
-          const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0);
+          const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(p.v||0),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
           const pend = contarTrabPendentes(a.id, a.turma);
           return `<div style="background:var(--card);border:1px solid ${f.emRisco||div>0?'rgba(245,158,11,.3)':'var(--b)'};border-radius:var(--rad);padding:18px;cursor:pointer" onclick="go('portal-enc-notas')">
             <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
@@ -12370,13 +12371,13 @@ function rPortalEncPropinas() {
   if (!el) return;
   const filhos = encLogado().filhos.map(f => ALUNOS.find(a=>a.id===f.id)).filter(Boolean);
   el.innerHTML = filhos.map(a => {
-    const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0);
+    const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(p.v||0),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
     const nMeses=(window.__propsEmAtraso?window.__propsEmAtraso(a):0);
     const risco=(window.__emRiscoSuspensao?window.__emRiscoSuspensao(a):nMeses>=2);
     return `
       <div style="font-size:15px;font-weight:800;color:var(--t);margin:16px 0 10px;display:flex;align-items:center;gap:8px">
         ${mkAv(a.nome,28,ALUNOS.indexOf(a),false)} ${a.nome}
-        ${div?`<span class="badge ber">Dívida: ${div.toLocaleString()} MZM</span>`:'<span class="badge bok">Em dia</span>'}
+        ${div?`<span class="badge ber">Dívida: ${div.toLocaleString()} MZM</span>`:'<span class="badge bok">Em dia</span>'}${mulDiv?`<span class="badge bwn">Multas: ${mulDiv.toLocaleString()} MZM</span>`:''}
       </div>
       ${risco?`<div class="ib-box ib-re" style="margin-bottom:12px;border-left:4px solid #ef4444">
         <div style="font-weight:800;color:#b91c1c"><i class="ti ti-alert-triangle"></i> Em risco de suspensão por falta de pagamento</div>
@@ -18059,7 +18060,7 @@ ALUNOS.forEach(a => {
 renderPropTabela = function(list) {
   const canPay = ['gestor','secretario','director','gestor-financeiro'].includes(curRole);
   document.getElementById('tb-prop').innerHTML = list.map(a => {
-    const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__totalProp?window.__totalProp(p):(p.v||0)),0);
+    const div = a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(p.v||0),0); const mulDiv=a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((s,p)=>s+(window.__multaDe?window.__multaDe(p):0),0);
     const pago = a.propinas.filter(p=>p.st==='pago').reduce((s,p)=>s+(p.v||CONFIG.valorPropina||4500),0);
     const meses6 = a.propinas.slice(0,6).map((p,mi) => {
       const cor = p.st==='pago'?'bok':p.st==='multa'?'bwn':p.st==='npago'?'ber':'bne';
@@ -18882,8 +18883,8 @@ function rFinDashboard() {
   const entradasPorConf = __ftD.entradasPorConf;
   // Saidas: despesas registadas
   const totalSaidas = __ftD.saidas;
-  // Dividas: propinas VENCIDAS e nao pagas (valor real + multa)
-  const totalDivida = ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((ss,p)=>ss+(window.__totalProp?window.__totalProp(p):(p.v||0)),0),0);
+  // Dividas: propinas VENCIDAS e nao pagas (só a propina; as multas contam à parte)
+  const totalDivida = ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((ss,p)=>ss+(p.v||0),0),0);
   // Por vencer (meses futuros, nao sao divida) - propina real com bolsa
   const porVencer = ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>p.st==='npago' && p.m>mesAtual).reduce((ss,p)=>ss+(p.v||0),0),0);
   const saldoActual = totalEntradas - totalSaidas;
@@ -18942,7 +18943,7 @@ function rFinDashboard() {
     {l:'Total de Entradas', v:fmt(totalEntradas)+' MZM', sub:fmt(entradasConf)+' conf . '+fmt(entradasPorConf)+' p/ confirmar', c:'var(--g)', ic:'ti-arrow-down-circle', fn:"go('dash-entradas')"},
     {l:'Total de Saidas', v:fmt(totalSaidas)+' MZM', sub:'Despesas registadas', c:'var(--r)', ic:'ti-arrow-up-circle', fn:"go('dash-saidas')"},
     {l:'Salários de '+_mesNome, v:fmt(_folhaMesR.custo)+' MZM', sub:(_folhaMesR.n?(fmt(_folhaMesR.liquido)+' líquido · '+_folhaMesR.n+' colab.'+(_folhaMesR.aprovada?' · fechada e lançada nas saídas':' · rascunho, ainda não lançado nas saídas')):'sem folha gerada'), c:(_folhaMesR.n&&!_folhaMesR.aprovada?'var(--am)':'var(--a2)'), ic:'ti-users', fn:"go('folha-salarios')"},
-    {l:'Dividas', v:fmt(totalDivida)+' MZM', sub:'+'+fmt(porVencer)+' por vencer', c:'var(--am)', ic:'ti-alert-triangle', fn:"go('dividas')"},
+    {l:'Dívida (propinas)', v:fmt(totalDivida)+' MZM', sub:'Multas à parte: '+fmt(multaDevida)+' · '+fmt(porVencer)+' por vencer', c:'var(--am)', ic:'ti-alert-triangle', fn:"go('dividas')"},
     {l:'Saldo Actual', v:fmt(saldoActual)+' MZM', sub:'Entradas - Saidas', c:(saldoActual>=0?'var(--g)':'var(--r)'), ic:'ti-wallet', fn:"go('relatorio-actividades')"},
     {l:'Receita Prevista', v:fmt(receitaPrev)+' MZM', sub:'Propinas anuais (com bolsas)', c:'var(--a)', ic:'ti-target', fn:"go('previsao-receita')"}
   ].map(k=>`<div ${k.fn?`onclick="${k.fn}"`:''} style="background:var(--card);border:1px solid var(--b);border-radius:var(--rad);padding:16px;text-align:center;position:relative;overflow:hidden;cursor:${k.fn?'pointer':'default'}"><div style="position:absolute;top:0;left:0;right:0;height:3px;background:${k.c}"></div><i class="ti ${k.ic}" style="color:${k.c};font-size:20px;display:block;margin-bottom:6px"></i><div style="font-size:17px;font-weight:800;color:${k.c}">${k.v}</div><div style="font-size:10px;color:var(--t2);margin-top:2px">${k.l}${k.fn?' <i class=\"ti ti-external-link\" style=\"font-size:9px;color:var(--t3)\"></i>':''}</div><div style="font-size:9px;color:var(--t3);margin-top:3px">${k.sub}</div></div>`).join('');
@@ -30542,7 +30543,7 @@ function exportarRelPropinas(ano) {
   const propTurmas = TURMAS.map(t=>{
     const als=ALUNOS.filter(a=>a.turma===t.id);
     const cob=als.reduce((s,a)=>s+(a.propinas||[]).filter(p=>p.st==='pago').reduce((ss,p)=>ss+(p.v||4500),0),0);
-    const div=als.reduce((s,a)=>s+(a.propinas||[]).filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((ss,p)=>ss+(window.__totalProp?window.__totalProp(p):(p.v||getPropinaTurma(a.turma))),0),0);
+    const div=als.reduce((s,a)=>s+(a.propinas||[]).filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((ss,p)=>ss+(p.v||getPropinaTurma(a.turma)),0),0);
     const nd=als.filter(a=>(a.propinas||[]).some(p=>p.st==='npago')).length;
     const tc=(cob+div)?Math.round(cob/(cob+div)*100):0;
     return{t,n:als.length,cob,div,nd,tc};
@@ -35551,7 +35552,8 @@ window.__finV30=true;})();
   window.__cobrancaMsg=function(nome, turma, meses, total){
     return 'Caro(a) Encarregado(a), '+escolaNome()+' informa que o(a) aluno(a) '+(nome||'')+
       (turma?(' ('+turma+')'):'')+' tem '+(meses||0)+' mes(es) de propina em atraso, no valor de '+
-      fmtMZ(total)+' MZM (com multa de atraso). Pedimos a regularizacao com brevidade para evitar a suspensao por falta de pagamento. Para qualquer duvida, contacte a secretaria. Obrigado.';
+      (arguments.length>=6 && arguments[4]!=null ? (fmtMZ(arguments[4])+' MZM de propinas'+(Number(arguments[5])>0?(', mais '+fmtMZ(arguments[5])+' MZM de multa de atraso (total '+fmtMZ(total)+' MZM)'):'')+'.')
+        : (fmtMZ(total)+' MZM.'))+' Pedimos a regularizacao com brevidade para evitar a suspensao por falta de pagamento. Para qualquer duvida, contacte a secretaria. Obrigado.';
   };
   function store(){ try{ if(typeof CONFIG==='undefined') return {}; if(!CONFIG.cobranca) CONFIG.cobranca={}; return CONFIG.cobranca; }catch(e){ return {}; } }
   window.__cobrancaLog=function(num){
@@ -35570,7 +35572,7 @@ window.__finV30=true;})();
     try{
       var num=String((a&&a.num)||'');
       var tel=window.__cobrancaTel(a&&a.encTel);
-      var msg=window.__cobrancaMsg(a&&a.nome, a&&a.turma, d&&d.meses, d&&d.total);
+      var msg=(d&&d.prop!=null)?window.__cobrancaMsg(a&&a.nome, a&&a.turma, d.meses, d.total, d.prop, d.multa||0):window.__cobrancaMsg(a&&a.nome, a&&a.turma, d&&d.meses, d&&d.total);
       var selo=window.__cobrancaSelo(num);
       var btn = tel
         ? '<a href="https://wa.me/'+tel+'?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener" onclick="window.__cobrancaLog(\''+num+'\')" style="display:inline-flex;align-items:center;gap:5px;background:#25D366;color:#fff;text-decoration:none;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600"><i class="ti ti-brand-whatsapp"></i> Lembrar</a>'
@@ -40490,18 +40492,19 @@ window.trimestreActual = function(d){
     var recebido=Pf.reduce(function(s,p){ return s+(p.valorTotal||0); },0);
     var despesas=Df.reduce(function(s,d){ return s+(parseFloat(d.valor)||0); },0);
     var AL=(typeof ALUNOS!=='undefined'?ALUNOS:[]);
-    var comDiv=0,emDia=0,nunca=0,dividaTot=0,pagoTot=0,futuroTot=0,distrib={},porClasse={},devs=[];
+    var comDiv=0,emDia=0,nunca=0,dividaTot=0,multaTot=0,pagoTot=0,futuroTot=0,distrib={},porClasse={},porClasseM={},devs=[];
     AL.forEach(function(a){
       var props=a.propinas||[];
       var venc=props.filter(function(p){ return ep(p)==='divida'; });
-      var dv=venc.reduce(function(s,p){ return s+totProp(p); },0);
-      dividaTot+=dv;
+      var dv=venc.reduce(function(s,p){ return s+(Number(p.v)||0); },0);   /* só a propina; a multa conta à parte */
+      var mtA=venc.reduce(function(s,p){ return s+(totProp(p)-(Number(p.v)||0)); },0);
+      dividaTot+=dv; multaTot+=mtA;
       pagoTot  +=props.filter(function(p){ return p.st==='pago'; }).reduce(function(s,p){ return s+(p.v||0); },0);
       futuroTot+=props.filter(function(p){ return ep(p)==='futuro'; }).reduce(function(s,p){ return s+(p.v||0); },0);
-      if(venc.length){ comDiv++; distrib[venc.length]=(distrib[venc.length]||0)+1; devs.push({a:a,meses:venc.length,val:dv}); }
+      if(venc.length){ comDiv++; distrib[venc.length]=(distrib[venc.length]||0)+1; devs.push({a:a,meses:venc.length,val:dv,multa:mtA}); }
       else emDia++;
       if(!props.some(function(p){ return p.st==='pago'; })) nunca++;
-      if(dv>0){ var cl=a.classe||a.turma||'—'; porClasse[cl]=(porClasse[cl]||0)+dv; }
+      if(dv>0||mtA>0){ var cl=a.classe||a.turma||'—'; porClasse[cl]=(porClasse[cl]||0)+dv; porClasseM[cl]=(porClasseM[cl]||0)+mtA; }
     });
     devs.sort(function(x,y){ return y.val-x.val; });
     var taxa=(typeof window.__taxaCobranca==='function')? window.__taxaCobranca(1,11) : ((pagoTot+dividaTot)>0? Math.round(pagoTot/(pagoTot+dividaTot)*100):0);   /* v6.294: definição única */
@@ -40510,8 +40513,8 @@ window.trimestreActual = function(d){
     var propMesDiv=0, propMesPag=0;
     if(mes){ AL.forEach(function(a){ (a.propinas||[]).forEach(function(p){ if((p.m||0)!==mes) return; if(ep(p)==='divida') propMesDiv++; else if(p.st==='pago') propMesPag++; }); }); }
     return {mes:mes,P:P,D:D,Pf:Pf,Df:Df,recebido:recebido,despesas:despesas,saldo:recebido-despesas,
-      AL:AL,comDiv:comDiv,emDia:emDia,nunca:nunca,dividaTot:dividaTot,pagoTot:pagoTot,futuroTot:futuroTot,
-      distrib:distrib,porClasse:porClasse,devs:devs,taxa:taxa,canal:canal,
+      AL:AL,comDiv:comDiv,emDia:emDia,nunca:nunca,dividaTot:dividaTot,multaTot:multaTot,pagoTot:pagoTot,futuroTot:futuroTot,
+      distrib:distrib,porClasse:porClasse,porClasseM:porClasseM,devs:devs,taxa:taxa,canal:canal,
       nPagantes:Object.keys(pagantes).length,propMesDiv:propMesDiv,propMesPag:propMesPag};
   }
 
@@ -40576,23 +40579,24 @@ window.trimestreActual = function(d){
     }).join('')+'</div>';
   }
 
-  function tabelaClasse(porClasse){
+  function tabelaClasse(porClasse, porClasseM){
+    porClasseM=porClasseM||{};
     var keys=Object.keys(porClasse);
     if(!keys.length) return '<div class="cb" style="padding:18px;text-align:center;color:var(--t2)">Sem dívida.</div>';
     keys.sort(function(a,b){ return porClasse[b]-porClasse[a]; });
-    return '<div class="tw"><table><thead><tr><th>Classe / Turma</th><th style="text-align:right">Dívida</th></tr></thead><tbody>'
-      +keys.map(function(k){ return '<tr><td style="font-weight:700">'+esc(k)+'</td><td style="text-align:right;font-weight:700;color:var(--r)">'+money(porClasse[k])+'</td></tr>'; }).join('')
+    return '<div class="tw"><table><thead><tr><th>Classe / Turma</th><th style="text-align:right">Dívida (propinas)</th><th style="text-align:right">Multas</th></tr></thead><tbody>'
+      +keys.map(function(k){ return '<tr><td style="font-weight:700">'+esc(k)+'</td><td style="text-align:right;font-weight:700;color:var(--r)">'+money(porClasse[k])+'</td><td style="text-align:right;color:var(--am)">'+money(porClasseM[k]||0)+'</td></tr>'; }).join('')
       +'</tbody></table></div>';
   }
 
   function tabelaDevs(devs){
     if(!devs.length) return '<div class="cb" style="padding:18px;text-align:center;color:var(--g);font-weight:600">Sem devedores.</div>';
-    return '<div class="tw"><table><thead><tr><th>Aluno</th><th>Turma</th><th style="text-align:center">Meses</th><th style="text-align:right">Dívida</th></tr></thead><tbody>'
+    return '<div class="tw"><table><thead><tr><th>Aluno</th><th>Turma</th><th style="text-align:center">Meses</th><th style="text-align:right">Dívida (propinas)</th><th style="text-align:right">Multas</th></tr></thead><tbody>'
       +devs.slice(0,10).map(function(d){
         return '<tr><td style="font-weight:700">'+esc(d.a.nome)+'<br><span style="font-size:10px;color:var(--t3);font-family:var(--fm)">'+esc(d.a.num||'')+'</span></td>'
           +'<td><span class="badge bin">'+esc(d.a.turma||'')+'</span></td>'
           +'<td style="text-align:center;font-weight:700;color:'+(d.meses>=5?'var(--r)':d.meses>=3?'var(--am)':'var(--t2)')+'">'+d.meses+'</td>'
-          +'<td style="text-align:right;font-weight:700;color:var(--r)">'+money(d.val)+'</td></tr>';
+          +'<td style="text-align:right;font-weight:700;color:var(--r)">'+money(d.val)+'</td><td style="text-align:right;color:var(--am)">'+money(d.multa||0)+'</td></tr>';
       }).join('')+'</tbody></table></div>';
   }
 
@@ -40616,8 +40620,10 @@ window.trimestreActual = function(d){
           kpi(money(d.recebido),'Recebido', mes?'Pagamentos de '+MESES[mes-1]:'Total do ano','var(--g)','ti-coin')
         + kpi(money(d.despesas),'Despesas', mes?'Gastos de '+MESES[mes-1]:'Total do ano','var(--r)','ti-receipt')
         + kpi(money(d.saldo),'Saldo', d.saldo>=0?'Recebido − Despesas':'Défice', d.saldo>=0?'var(--g)':'var(--r)','ti-trending-up')
-        + kpi(money(d.dividaTot),'Dívida acumulada','Vencida e não paga (c/ multa)','var(--am)','ti-alert-circle')
-      );
+        + kpi(money(d.dividaTot),'Dívida (propinas)','Vencida e não paga, sem multas','var(--r)','ti-alert-circle')
+      )
+      + grid(4, kpi(money(d.multaTot),'Multas por pagar','Contam à parte da dívida','var(--am)','ti-cash-off')
+        + kpi(money(d.dividaTot+d.multaTot),'Total a cobrar','Dívida + multas','var(--t2)','ti-sum') );
 
     if(!mes){
       html+= grid(4,
@@ -40630,7 +40636,7 @@ window.trimestreActual = function(d){
       html+= card('<i class="ti ti-calendar-stats" style="margin-right:6px"></i>Mês a mês', tabelaMensal(d.P,d.D), 'Recebido, despesas e saldo');
       html+= '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">'
            + '<div>'+card('<i class="ti ti-building-bank" style="margin-right:6px"></i>Receita por canal', tabelaCanal(d.canal))+'</div>'
-           + '<div>'+card('<i class="ti ti-school" style="margin-right:6px"></i>Dívida por classe', tabelaClasse(d.porClasse))+'</div>'
+           + '<div>'+card('<i class="ti ti-school" style="margin-right:6px"></i>Dívida por classe', tabelaClasse(d.porClasse,d.porClasseM))+'</div>'
            + '</div>';
       html+= card('<i class="ti ti-alert-triangle" style="margin-right:6px"></i>Maiores devedores', tabelaDevs(d.devs), 'Top 10');
       html+= '<div class="ib-box ib-blue" style="margin-top:4px"><i class="ti ti-info-circle"></i> <b>Por cobrar (meses futuros):</b> '+money(d.futuroTot)+' — propinas dos meses que ainda não venceram. Não contam como dívida.</div>';
@@ -41746,10 +41752,10 @@ window.trimestreActual = function(d){
   function rDividasMes(){ ensureViews(); var el=document.getElementById('dividas-mes-c'); if(!el) return; if(!DG()){ el.innerHTML=lock(); return; }
     var M=divLista(); var meses=Object.keys(M).map(Number).sort(function(a,b){return a-b;});
     var grand=0, nTot=0; meses.forEach(function(mm){ M[mm].forEach(function(r){ grand+=r.total; nTot++; }); });
-    var h='<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><label style="font-size:12px;color:var(--t2)">Mês:</label>'+mesSel(window.__divMes,'window.__divSetMes')+'<button class="btn btn-g btn-sm" onclick="window.__divExport(\'csv\')"><i class="ti ti-file-spreadsheet"></i> CSV</button><button class="btn btn-p btn-sm" onclick="window.__divExport(\'pdf\')"><i class="ti ti-file-type-pdf"></i> PDF</button><span style="flex:1"></span>'+kpi('Total em Dívida',grand,'var(--r)')+'</div>';
+    var h='<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><label style="font-size:12px;color:var(--t2)">Mês:</label>'+mesSel(window.__divMes,'window.__divSetMes')+'<button class="btn btn-g btn-sm" onclick="window.__divExport(\'csv\')"><i class="ti ti-file-spreadsheet"></i> CSV</button><button class="btn btn-p btn-sm" onclick="window.__divExport(\'pdf\')"><i class="ti ti-file-type-pdf"></i> PDF</button><span style="flex:1"></span>'+(function(){ var b=0,m=0; meses.forEach(function(mm){ M[mm].forEach(function(r){ b+=Number(r.base)||0; m+=Number(r.multa)||0; }); }); return kpi('Dívida (propinas)',b,'var(--r)')+kpi('Multas (à parte)',m,'var(--am)'); })()+'</div>';
     if(!meses.length){ el.innerHTML=h+'<div class="ib-box ib-blue"><i class="ti ti-circle-check"></i> Sem propinas em dívida para este filtro. 🎉</div>'; return; }
     meses.forEach(function(mm){ var rows=M[mm].slice().sort(function(x,y){return y.total-x.total;}); var sub=rows.reduce(function(s,r){return s+r.total;},0);
-      h+='<div class="card" style="margin-bottom:12px"><div class="ch"><span class="ct">'+MZL[mm]+' — '+rows.length+' aluno(s)</span><span style="font-weight:700;color:var(--r)">'+fmt(sub)+' MZM</span></div><div class="tw"><table><thead><tr><th>Nº</th><th>Aluno</th><th>Turma</th><th style="text-align:right">Base</th><th style="text-align:right">Multa</th><th style="text-align:right">Total (MZM)</th></tr></thead><tbody>';
+      h+='<div class="card" style="margin-bottom:12px"><div class="ch"><span class="ct">'+MZL[mm]+' — '+rows.length+' aluno(s)</span><span style="font-weight:700;color:var(--r)">'+fmt(sub)+' MZM</span></div><div class="tw"><table><thead><tr><th>Nº</th><th>Aluno</th><th>Turma</th><th style="text-align:right">Dívida (propina)</th><th style="text-align:right">Multa</th><th style="text-align:right">Total a cobrar</th></tr></thead><tbody>';
       rows.forEach(function(r){ h+='<tr><td style="font-family:var(--fm);font-size:11px;color:var(--t2)">'+esc(r.num)+'</td><td style="font-weight:600">'+esc(r.nome)+'</td><td><span class="badge bin">'+esc(r.turma)+'</span></td><td style="text-align:right;font-family:var(--fm)">'+fmt(r.base)+'</td><td style="text-align:right;font-family:var(--fm);color:var(--am)">'+(r.multa?fmt(r.multa):'—')+'</td><td style="text-align:right;font-family:var(--fm);font-weight:700">'+fmt(r.total)+'</td></tr>'; });
       h+='</tbody></table></div></div>'; });
     el.innerHTML='<div style="font-size:12px;color:var(--t3);margin-bottom:6px">'+(window.__divMes>0?MZL[window.__divMes]:'Ano completo')+' · '+nTot+' registo(s) · '+fmt(grand)+' MZM</div>'+h;
@@ -47153,12 +47159,12 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
       var v=P[classe]||P[String(classe)]; return v&&v[campo]!=null?Number(v[campo]):0; }catch(e){ return 0; }
   }
   function dividaActual(a){
-    var tot=0, meses=[];
+    var tot=0, meses=[], soProp=0;
     (a.propinas||[]).forEach(function(p,i){ var e=(typeof window.__estadoPropina==='function')?window.__estadoPropina(p):p.st;
-      if(e==='divida'){ tot+=(typeof window.__totalProp==='function')?window.__totalProp(p):(p.v||0); meses.push(MES[p.m?p.m-1:i]); } });
+      if(e==='divida'){ tot+=(typeof window.__totalProp==='function')?window.__totalProp(p):(p.v||0); soProp+=(Number(p.v)||0); meses.push(MES[p.m?p.m-1:i]); } });
     /* v6.229 — idem: só propinas e multas. A matrícula do ano em curso não conta. */
     var mat=0;
-    return { total:tot+mat, meses:meses };
+    return { total:tot+mat, meses:meses, prop:soProp, multa:Math.max(0,tot-soProp) };
   }
 
   /* ── Campanhas de isenção (v6.226) ──────────────────────────────────────
@@ -47347,7 +47353,7 @@ body.day-mode .modal-ov{ background:rgba(16,32,64,.36); }
   function celulaDivida(a, semAutorizacao){
     var d=dividaActual(a), aut=autorizacao(a);
     if(d.total<=0) return '<td style="text-align:right;font-weight:700;color:var(--g)">Sem dívida</td>';
-    return '<td style="text-align:right"><div style="font-weight:700;color:var(--r)">'+mz(d.total)+' MZM</div>'
+    return '<td style="text-align:right"><div style="font-weight:700;color:var(--r)">'+mz(d.prop!=null?d.prop:d.total)+' MZM</div>'+(d.multa>0?'<div style="font-size:10px;color:var(--am)">+ '+mz(d.multa)+' de multas</div>':'')
       +(semAutorizacao?'':aut?'<div style="font-size:10px;color:var(--g)"><i class="ti ti-shield-check"></i> Autorizado por '+esc(aut.por||'—')+'</div>'
            :permiteDivida()?'<div style="font-size:10px;color:var(--g)"><i class="ti ti-gift"></i> Renovação permitida pela campanha</div>'
            :'<div style="font-size:10px;color:var(--am)"><i class="ti ti-lock"></i> Precisa de autorização</div>')+'</td>';
@@ -51346,15 +51352,15 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   }
   function tabDevedores(f){
     var L=dadosDevedores(f), tot={b:0,m:0,t:0}, esc4={};
-    L.forEach(function(r){ tot.b+=r.base; tot.m+=r.multa; tot.t+=r.total; esc4[r.esc]=(esc4[r.esc]||0)+r.total; });
+    L.forEach(function(r){ tot.b+=r.base; tot.m+=r.multa; tot.t+=r.total; esc4[r.esc]=(esc4[r.esc]||0)+r.base; });
     return {
       titulo:'Lista de devedores — propinas '+ano(),
-      cab:['Nº','Aluno','Turma','Encarregado','Telefone','Meses em dívida','Nº meses','Propina (MT)','Multa (MT)','Total (MT)','Atraso (dias)','Escalão'],
+      cab:['Nº','Aluno','Turma','Encarregado','Telefone','Meses em dívida','Nº meses','Dívida — propina (MT)','Multa (MT)','Total a cobrar (MT)','Atraso (dias)','Escalão'],
       num:[7,8,9], neg:[9],
       linhas:L.map(function(r){ return [r.num,r.nome,r.turma,r.enc||'—',r.tel||'—',r.meses,r.n,r.base,r.multa,r.total,r.dias,r.esc]; }),
       totais:['','TOTAL ('+L.length+' alunos)','','','','',L.reduce(function(s,r){ return s+r.n; },0),tot.b,tot.m,tot.t,'',''],
-      resumo:[['Devedores',L.length],['Propina em dívida',n2(tot.b)+' MT'],['Multas',n2(tot.m)+' MT'],['Total em dívida',n2(tot.t)+' MT']]
-        .concat(['0–30 dias','31–60 dias','61–90 dias','Mais de 90 dias'].map(function(k){ return [k, n2(esc4[k]||0)+' MT']; }))
+      resumo:[['Devedores',L.length],['Dívida (propinas)',n2(tot.b)+' MT'],['Multas (à parte)',n2(tot.m)+' MT'],['Total a cobrar (dívida + multas)',n2(tot.t)+' MT']]
+        .concat(['0–30 dias','31–60 dias','61–90 dias','Mais de 90 dias'].map(function(k){ return ['Dívida '+k, n2(esc4[k]||0)+' MT']; }))
     };
   }
 
@@ -51407,27 +51413,27 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   function pct(c,v){ return v?((Math.round(c*1000/v)/10).toLocaleString('pt-PT')+' %'):'—'; }
   function tabMapaTurma(tid){
     var nm=nMeses(), L=alunos().filter(function(a){ return a.turma===tid; }).sort(function(x,y){ return x.nome.localeCompare(y.nome,'pt'); });
-    var pagos=new Array(nm).fill(0), totD=0;
+    var pagos=new Array(nm).fill(0), totD=0, totM=0;
     var linhas=L.map(function(a){
-      var cel=[], dv=0;
+      var cel=[], dv=0, mt=0;
       for(var i=0;i<nm;i++){
         var p=(a.propinas||[]).find(function(q,j){ return mesIdx(q,j)===i; });
         var e=p?estado(p):'';
         if(e==='divida' && !(Number(p.v)>0) && Number(a.bolsaPct)>=100) e='isento';   /* bolsa de 100 % */
         cel.push(p?(SIMB[e]||e):'');
         if(e==='pago') pagos[i]++;
-        if(e==='divida') dv+=(Number(p.v)||0)+multa(p);
+        if(e==='divida'){ dv+=(Number(p.v)||0); mt+=multa(p); }
       }
-      totD+=dv;
-      return [a.num,a.nome].concat(cel).concat([dv]);
+      totD+=dv; totM+=mt;
+      return [a.num,a.nome].concat(cel).concat([dv,mt]);
     });
     return {
       titulo:'Mapa de propinas — Turma '+tid+' — '+ano(),
-      cab:['Nº','Aluno'].concat(MES3.slice(0,nm)).concat(['Em dívida (MT)']),
-      num:[nm+2], neg:[nm+2], mapa:true,
+      cab:['Nº','Aluno'].concat(MES3.slice(0,nm)).concat(['Dívida (MT)','Multas (MT)']),
+      num:[nm+2,nm+3], neg:[nm+2], mapa:true,
       linhas:linhas,
-      totais:['','Pagos por mês'].concat(pagos.map(function(x){ return x+'/'+L.length; })).concat([totD]),
-      resumo:[['Turma',tid],['Alunos',L.length],['Total em dívida',n2(totD)+' MT']]
+      totais:['','Pagos por mês'].concat(pagos.map(function(x){ return x+'/'+L.length; })).concat([totD,totM]),
+      resumo:[['Turma',tid],['Alunos',L.length],['Dívida (propinas)',n2(totD)+' MT'],['Multas (à parte)',n2(totM)+' MT']]
     };
   }
 
@@ -51472,7 +51478,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       num:[1,2,3,4,5,7], neg:[3],
       linhas:linhas,
       totais:['TOTAL',T.esp,T.cob,T.div,T.mul,T.fut,pct(T.cob,vT),T.cx],
-      resumo:[['Esperado no ano',n2(T.esp)+' MT'],['Cobrado',n2(T.cob)+' MT'],['Em dívida',n2(T.div)+' MT'],['Cobrado do vencido',pct(T.cob,vT)]]
+      resumo:[['Esperado no ano',n2(T.esp)+' MT'],['Cobrado',n2(T.cob)+' MT'],['Em dívida (propinas)',n2(T.div)+' MT'],['Multas por pagar (à parte)',n2(T.mul)+' MT'],['Cobrado do vencido',pct(T.cob,vT)]]
         .concat(RC?[['Receita do ano lectivo',n2(RC.total)+' MT']].concat(RC.antes?[['Recebido antes de Janeiro',n2(RC.antes)+' MT']]:[]).concat(RC.porMes[12].total?[['Recebido em Dezembro',n2(RC.porMes[12].total)+' MT']]:[]).concat(RC.depois?[['Recebido depois de Dezembro',n2(RC.depois)+' MT']]:[]):[]),
       nota:'«Recebido no mês» é a receita: todos os pagamentos confirmados (propinas, matrículas, inscrições e outros), pelo dia em que o dinheiro entrou. Esperado, cobrado e em dívida são a cobrança das propinas de cada mês.'
     };
@@ -51505,7 +51511,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       (a.propinas||[]).forEach(function(p,i){
         var mi=mesIdx(p,i); if(mi>=MAXM || estado(p)!=='divida') return;
         var v=Number(p.v)||0, mt=multa(p); if(v+mt<=0) return;
-        g.b+=v; g.m+=mt; g.e[iEsc(diasAtraso(mi))]+=v+mt; soma+=v+mt;
+        g.b+=v; g.m+=mt; g.e[iEsc(diasAtraso(mi))]+=v; soma+=v+mt;
       });
       if(soma>0) g.dev++;
     });
@@ -51516,13 +51522,13 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     });
     return {
       titulo:'Dívida por '+(porClasse?'classe':'turma')+' — propinas '+ano(),
-      cab:[porClasse?'Classe':'Turma','Alunos','Devedores','% devedores','Propina (MT)','Multa (MT)','Total (MT)'].concat(ESC4.map(function(x){ return x+' (MT)'; })),
+      cab:[porClasse?'Classe':'Turma','Alunos','Devedores','% devedores','Dívida — propina (MT)','Multa (MT)','Total a cobrar (MT)'].concat(ESC4.map(function(x){ return 'Dívida '+x+' (MT)'; })),
       num:[4,5,6,7,8,9,10], neg:[6],
       linhas:linhas,
       totais:['TOTAL',T0.al,T0.dev,pct(T0.dev,T0.al),T0.b,T0.m,T0.b+T0.m].concat(T0.e),
-      resumo:[['Alunos',T0.al],['Devedores',T0.dev+' ('+pct(T0.dev,T0.al)+')'],['Total em dívida',n2(T0.b+T0.m)+' MT']]
+      resumo:[['Alunos',T0.al],['Devedores',T0.dev+' ('+pct(T0.dev,T0.al)+')'],['Dívida (propinas)',n2(T0.b)+' MT'],['Multas (à parte)',n2(T0.m)+' MT'],['Total a cobrar',n2(T0.b+T0.m)+' MT']]
         .concat(ESC4.map(function(x,j){ return [x, n2(T0.e[j])+' MT']; })),
-      nota:'A antiguidade conta cada mês em dívida pelos dias que já passaram desde o seu vencimento.'
+      nota:'A antiguidade conta a propina de cada mês em dívida (sem multas) pelos dias que já passaram desde o seu vencimento.'
     };
   }
 
@@ -53120,7 +53126,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   }
   function accoes(r){
     var a=r.a, h='';
-    try{ if(typeof window.__cobrancaCell==='function') h+=window.__cobrancaCell(a,{meses:r.n,total:r.total}); }catch(e){}
+    try{ if(typeof window.__cobrancaCell==='function') h+=window.__cobrancaCell(a,{meses:r.n,total:r.total,prop:r.prop,multa:r.multaEf}); }catch(e){}
     var botoes='';
     if(isDG() && (r.multa>0||r.ac)){
       botoes+='<button class="btn btn-g btn-sm" onclick="__definirMultaAcordo('+Number(a.id)+')" title="Acordar ou perdoar a multa"><i class="ti ti-handshake"></i> '+(r.ac?'Editar acordo':'Acordar / Perdoar')+'</button>';
@@ -53131,9 +53137,9 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   }
   function cabecalhos(){
     return '<th>Aluno</th><th>Turma</th><th>Contacto</th><th style="text-align:center">Meses em atraso</th>'
-      +(F.tipo!=='multa'?'<th style="text-align:right">Propina</th>':'')
+      +(F.tipo!=='multa'?'<th style="text-align:right">Dívida (propina)</th>':'')
       +(F.tipo!=='propina'?'<th style="text-align:right">Multa</th>':'')
-      +(F.tipo==='tudo'?'<th style="text-align:right">Total</th>':'')
+      +(F.tipo==='tudo'?'<th style="text-align:right">Total a cobrar</th>':'')
       +'<th style="text-align:center">Situação</th><th style="text-align:right">Acções</th>';
   }
   function linhaHTML(r){
@@ -53156,9 +53162,9 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   function kpi(t,v,c,sub){ return '<div class="card" style="margin:0"><div class="cb" style="text-align:center;padding:14px"><div style="font-size:22px;font-weight:800;color:'+c+'">'+v+'</div><div style="font-size:12px;color:var(--t2)">'+t+'</div>'+(sub?'<div style="font-size:11px;color:var(--t3);margin-top:2px">'+sub+'</div>':'')+'</div></div>'; }
   function blocoKpis(T){
     var k=[kpi('Alunos em dívida',T.n,'var(--r)','<b style="color:var(--am)">'+T.atraso+'</b> em atraso · <b style="color:var(--r)">'+T.suspensao+'</b> sujeitos a suspensão')];
-    if(F.tipo!=='multa') k.push(kpi('Propinas em atraso',n0(T.prop)+' MZM','var(--r)'));
+    if(F.tipo!=='multa') k.push(kpi('Dívida (propinas)',n0(T.prop)+' MZM','var(--r)','sem multas'));
     if(F.tipo!=='propina') k.push(kpi('Multas',n0(T.multa)+' MZM','var(--am)',T.acordos?(T.acordos+' com acordo'):''));
-    if(F.tipo==='tudo') k.push(kpi('Total em dívida',n0(T.total)+' MZM','var(--r)'));
+    if(F.tipo==='tudo') k.push(kpi('Total a cobrar',n0(T.total)+' MZM','var(--t2)','dívida + multas'));
     return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px">'+k.join('')+'</div>';
   }
   function seg(v,l){ var on=F.tipo===v; return '<button class="btn btn-sm '+(on?'btn-p':'btn-g')+'" onclick="window.__dvTipo(\''+v+'\')">'+l+'</button>'; }
@@ -53166,7 +53172,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var turmas={}; (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){ if(a.turma) turmas[a.turma]=1; });
     var optT='<option value="">Todas as turmas</option>'+Object.keys(turmas).sort(function(x,y){ return x.localeCompare(y,'pt',{numeric:true}); }).map(function(t){ return '<option value="'+esc(t)+'"'+(F.turma===t?' selected':'')+'>'+esc(t)+'</option>'; }).join('');
     var sel=function(id,opts,val){ return '<select class="ffi" style="width:auto" onchange="window.__dvFiltro(\''+id+'\',this.value)">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(val===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
-    return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+seg('tudo','Propina + multa')+seg('propina','Só propina')+seg('multa','Só multa')+'</div>'
+    return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+seg('tudo','Dívida e multas')+seg('propina','Só dívida (propinas)')+seg('multa','Só multas')+'</div>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">'
       +'<input class="ffi" style="width:220px" placeholder="Procurar nome ou nº…" value="'+esc(F.q)+'" oninput="window.__dvQ(this.value)">'
       +'<select class="ffi" style="width:auto" onchange="window.__dvFiltro(\'turma\',this.value)">'+optT+'</select>'
@@ -53178,12 +53184,16 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +'<button class="btn btn-g btn-sm" onclick="window.__dvMensal()"><i class="ti ti-chart-line"></i> '+(F.mensal?'Ocultar mês a mês':'Mês a mês')+'</button>'
       +'</div>';
   }
+  /* Mês a mês: o que ficou por pagar de cada mês, com a dívida (propina) e a multa em colunas separadas */
   function mensalHTML(){
-    var h=[]; try{ h=window.__v31Hist?window.__v31Hist():[]; }catch(e){ h=[]; }
-    if(!h.length) return '';
-    return '<div class="card" style="margin-top:14px"><div class="ch"><span class="ct">Dívida mês a mês (com multa)</span></div><div class="tw"><table><thead><tr><th>Mês</th><th style="text-align:right">Dívida nova</th><th style="text-align:right">Pago no mês</th><th style="text-align:right">Acumulada</th></tr></thead><tbody>'
-      +h.map(function(r){ return '<tr><td>'+esc(r.nome)+'</td><td style="text-align:right">'+(r.novo?n0(r.novo):'—')+'</td><td style="text-align:right;color:var(--g)">'+(r.pago?n0(r.pago):'—')+'</td><td style="text-align:right;font-weight:700">'+n0(r.acc)+'</td></tr>'; }).join('')
-      +'</tbody></table></div></div>';
+    var D=[], M=[], acc=0, linhasM='';
+    for(var i=0;i<11;i++){ D.push(0); M.push(0); }
+    (typeof ALUNOS!=='undefined'?ALUNOS:[]).forEach(function(a){ (a.propinas||[]).forEach(function(p,i){ if(!p||i>=11||estado(p)!=='divida') return; D[i]+=valProp(a,p); M[i]+=multaDe(p); }); });
+    for(var j=0;j<11;j++){ if(!D[j]&&!M[j]) continue; acc+=D[j];
+      linhasM+='<tr><td>'+MN[j]+'</td><td style="text-align:right">'+n0(D[j])+'</td><td style="text-align:right;color:var(--am)">'+(M[j]?n0(M[j]):'—')+'</td><td style="text-align:right;font-weight:700">'+n0(acc)+'</td></tr>'; }
+    if(!linhasM) return '';
+    return '<div class="card" style="margin-top:14px"><div class="ch"><span class="ct">Por pagar, mês a mês</span><span style="font-size:11px;color:var(--t3)">multas à parte</span></div><div class="tw"><table><thead><tr><th>Mês</th><th style="text-align:right">Dívida (propinas)</th><th style="text-align:right">Multas</th><th style="text-align:right">Dívida acumulada</th></tr></thead><tbody>'
+      +linhasM+'</tbody></table></div></div>';
   }
   function tabelaHTML(L){
     var T=totais(L);
@@ -53202,10 +53212,10 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   var _qT=null; window.__dvQ=function(v){ F.q=String(v||'').slice(0,60); clearTimeout(_qT); _qT=setTimeout(renderTabela,200); };
   window.__dvMensal=function(){ F.mensal=!F.mensal; render(); };
 
-  function rotuloTipo(){ return F.tipo==='propina'?'Só propina':F.tipo==='multa'?'Só multa':'Propina + multa'; }
+  function rotuloTipo(){ return F.tipo==='propina'?'Só dívida (propinas)':F.tipo==='multa'?'Só multas':'Dívida e multas'; }
   window.__dvImprimir=function(){
     var L=filtrar(linhas()), T=totais(L), nome=(typeof __nomeEscola==='function'?__nomeEscola():'Escola');
-    var cab='<th>Nº</th><th>Aluno</th><th>Turma</th><th>Meses</th>'+(F.tipo!=='multa'?'<th class="v">Propina</th>':'')+(F.tipo!=='propina'?'<th class="v">Multa</th>':'')+(F.tipo==='tudo'?'<th class="v">Total</th>':'');
+    var cab='<th>Nº</th><th>Aluno</th><th>Turma</th><th>Meses</th>'+(F.tipo!=='multa'?'<th class="v">Dívida (propina)</th>':'')+(F.tipo!=='propina'?'<th class="v">Multa</th>':'')+(F.tipo==='tudo'?'<th class="v">Total a cobrar</th>':'');
     var rows=L.map(function(r){ return '<tr><td>'+esc(r.a.num||'')+'</td><td>'+esc(r.a.nome)+'</td><td>'+esc(r.a.turma||'')+'</td><td>'+r.n+' ('+esc(nomesMeses(r))+')</td>'+(F.tipo!=='multa'?'<td class="v">'+n0(r.prop)+'</td>':'')+(F.tipo!=='propina'?'<td class="v">'+n0(r.multaEf)+(r.ac?' *':'')+'</td>':'')+(F.tipo==='tudo'?'<td class="v"><b>'+n0(r.total)+'</b></td>':'')+'</tr>'; }).join('');
     var filtros=[rotuloTipo()].concat(F.turma?['Turma '+F.turma]:[]).concat(F.grav?[F.grav==='suspensao'?'Sujeitos a suspensão':'Em atraso (1 mês)']:[]).concat(F.acordo?[F.acordo==='com'?'Com acordo':'Sem acordo']:[]).concat(F.q?['Procura: '+F.q]:[]).join(' · ');
     var html='<!doctype html><html><head><meta charset="utf-8"><title>Dívidas</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px;color:#111}h1{font-size:16px;margin:0}.s{color:#555;margin:4px 0 12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left}.v{text-align:right}.t td{font-weight:bold;border-top:2px solid #111}</style></head><body>'
@@ -53218,7 +53228,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   window.__dvExportar=function(){
     var L=filtrar(linhas());
     var cel=function(v){ var s=String(v==null?'':v); if(/^[=+\-@]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
-    var head=['Nº','Aluno','Turma','Encarregado','Telefone','Meses em atraso','Meses','Propina','Multa','Multa acordada','Total','Situação'];
+    var head=['Nº','Aluno','Turma','Encarregado','Telefone','Meses em atraso','Meses','Dívida (propina)','Multa','Multa acordada','Total a cobrar','Situação'];
     var rows=L.map(function(r){ return [r.a.num,r.a.nome,r.a.turma,encDe(r.a).nome,encDe(r.a).tel,r.n,nomesMeses(r),Math.round(r.prop),Math.round(r.multa),r.ac?Math.round(r.ac.valorAprovado):'',Math.round(r.total),r.n?r.g.t:''].map(cel).join(';'); });
     var csv='﻿'+head.map(cel).join(';')+'\n'+rows.join('\n');
     var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -54044,6 +54054,275 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     novo.__relAcad=true; window.go=novo;
   }
   instalar(); setInterval(instalar, 2000);
+})();
+</script>
+<script>
+/* ═══ v6.297 — ALUNOS QUE SAÍRAM (desistência, transferência, anulação) ═════
+   · A direcção e a secretaria anulam a matrícula do ano (RPC matricula_anular);
+     só a direcção reactiva (RPC matricula_reactivar). O aluno e o histórico ficam.
+   · As propinas por pagar a partir do mês de saída deixam de contar no esperado
+     e na dívida (estado 'saida', valor 0). Os pagamentos já feitos ficam.
+   · Quem está fora sai de ALUNOS para ALUNOS_SAIDOS: a dívida que deixou antes
+     de sair aparece à parte, em «Alunos que saíram», nunca na dívida corrente.
+   · No regresso volta a contar a partir do mês em que regressa. ═════════════ */
+(function(){
+  if(window.__saidas297) return; window.__saidas297=true;
+  var MN=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var MOT={ desistente:'Desistência', transferida:'Transferência', anulada:'Anulada (outro motivo)' };
+  var SAIU=['desistente','transferida','anulada'];
+  window.ALUNOS_SAIDOS=window.ALUNOS_SAIDOS||[];
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function podeAnular(){ return ['gestor','director','secretario'].indexOf(papel())>=0; }
+  function podeReactivar(){ return ['gestor','director'].indexOf(papel())>=0; }
+  function podeVer(){ return ['gestor','director','secretario','gestor-financeiro'].indexOf(papel())>=0; }
+  function demo(){ return !window._supabase || !window._escolaId || window._escolaId==='escola_demo'; }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function n0(v){ try{ return Math.round(Number(v)||0).toLocaleString('pt-PT'); }catch(e){ return String(v||0); } }
+  function t(m){ try{ if(typeof toast==='function') toast(m); }catch(e){} }
+  function hoje(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function dmy(iso){ if(!iso) return '—'; var p=String(iso).slice(0,10).split('-'); return esc(p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):String(iso)); }
+  function mesDe(iso){ return parseInt(String(iso||'').slice(5,7),10)||0; }
+  function anoAct(){ try{ return window.__anoActivo(); }catch(e){ return new Date().getFullYear(); } }
+  function anoIdAct(){ try{ return window.__anoId(); }catch(e){ return null; } }
+  function nomeQuem(){ try{ return (curUser&&curUser.nome)||''; }catch(e){ return ''; } }
+
+  /* ── estado 'saida': nem esperado, nem dívida ── */
+  function embrulharEstado(){
+    var base=window.__estadoPropina;
+    if(typeof base!=='function' || base.__saida) return;
+    var novo=function(p){ if(p && p.st==='saida') return 'saida'; return base.apply(this, arguments); };
+    novo.__saida=true; window.__estadoPropina=novo;
+  }
+  embrulharEstado(); setInterval(embrulharEstado, 3000);
+
+  /* marca os meses fora da escola (de saída até ao regresso, ou até ao fim do ano) */
+  function marcar(a, info){
+    var ms=mesDe(info.data_saida); if(!ms) return;
+    var mr=info.data_regresso?mesDe(info.data_regresso):13, voltou=false;
+    a._saida=info;
+    (a.propinas||[]).forEach(function(p,i){
+      if(!p) return; var m=(typeof p.m==='number')?p.m:(i+1);
+      if(m>=ms && m<mr){
+        if(p.st==='npago'||p.st==='multa'){ p._antes={st:p.st,v:p.v,multaPct:p.multaPct,multaAuto:p.multaAuto,multaLock:p.multaLock}; p.st='saida'; p.v=0; p.multaPct=0; p.multaAuto=false; p.multaLock=false; }
+      } else if(p.st==='saida'){
+        var an=p._antes||{}; p.st='npago'; p.v=(an.v!=null&&Number(an.v)>0)?an.v:valorBase(a); p.multaPct=0; p.multaAuto=false; p.multaLock=false; delete p._antes; voltou=true;
+      }
+    });
+    if(voltou){ try{ window.__aplicarMultasAutomaticas && window.__aplicarMultasAutomaticas(a); }catch(e){} }
+  }
+  function valorBase(a){ try{ var b=(typeof getPropinaTurma==='function')?getPropinaTurma(a.turma):((CONFIG&&CONFIG.valorPropina)||0); return Math.round((Number(b)||0)*(1-(Number(a.bolsaPct)||0)/100)); }catch(e){ return 0; } }
+  function tirar(a){ var i=ALUNOS.indexOf(a); if(i>=0) ALUNOS.splice(i,1); if(window.ALUNOS_SAIDOS.indexOf(a)<0) window.ALUNOS_SAIDOS.push(a); }
+  function repor(a){ var i=window.ALUNOS_SAIDOS.indexOf(a); if(i>=0) window.ALUNOS_SAIDOS.splice(i,1); if(ALUNOS.indexOf(a)<0) ALUNOS.push(a); }
+
+  /* dívida que ficou de antes da saída (só meses vencidos; propina e multa à parte) */
+  function dividaAntes(a){
+    var r={prop:0,multa:0,meses:[]};
+    (a.propinas||[]).forEach(function(p,i){ if(!p) return; var e; try{ e=window.__estadoPropina(p); }catch(_){ e=p.st; }
+      if(e!=='divida') return; r.prop+=Number(p.v)||0; try{ r.multa+=window.__multaDe(p)||0; }catch(_){} r.meses.push(MN[((typeof p.m==='number')?p.m:(i+1))-1].slice(0,3)); });
+    return r;
+  }
+  window.__dividaAntesSaida=dividaAntes;
+
+  /* ── depois de carregar os alunos, aplicar as saídas e regressos do ano activo ── */
+  var CARGA=0, APLICADA=-1;
+  function aplicarDaBase(){
+    if(demo()) return Promise.resolve();
+    var minha=CARGA, sb=window._supabase, anoId0=anoIdAct();
+    var q=sb.from('matriculas').select('aluno_id,ano_lectivo_id,estado,data_saida,motivo_saida,saida_por,saida_em,data_regresso,regresso_por,regresso_em')
+      .eq('escola_id', window._escolaId).not('data_saida','is',null);
+    if(anoId0) q=q.eq('ano_lectivo_id', anoId0);
+    return q.order('created_at').limit(1000)
+      .then(function(r){
+        if(minha!==CARGA){ return; }   /* entretanto houve outro carregamento: este pedido já não vale */
+        if(r.error){ console.warn('[saídas]', r.error.message); return; }
+        APLICADA=minha;
+        var ano=anoAct(), anoId=anoIdAct();
+        (r.data||[]).forEach(function(m){
+          var doAno=anoId?(m.ano_lectivo_id===anoId):(parseInt(String(m.data_saida).slice(0,4),10)===ano);
+          if(!doAno) return;
+          var fora=SAIU.indexOf(m.estado)>=0, voltou=(m.estado==='activa' && !!m.data_regresso);
+          if(!fora && !voltou) return;
+          /* ALUNOS_SAIDOS é limpo em cada carregamento e um pedido antigo é ignorado (CARGA), por isso só tem objectos deste carregamento */
+          var a=ALUNOS.find(function(x){ return x._dbId===m.aluno_id; })||window.ALUNOS_SAIDOS.find(function(x){ return x._dbId===m.aluno_id; });
+          if(!a) return;
+          marcar(a, m);
+          if(fora) tirar(a); else repor(a);
+        });
+      }, function(e){ console.warn('[saídas]', e); });
+  }
+  window.__aplicarSaidas=aplicarDaBase;
+  (function embrulharLoader(){
+    var base=window.loadDadosEscola; if(typeof base!=='function' || base.__saidas) return;
+    var novo=async function(){ CARGA++; window.ALUNOS_SAIDOS.length=0; var r=await base.apply(this, arguments); try{ await aplicarDaBase(); }catch(e){ console.warn('[saídas]', e); } return r; };
+    novo.__saidas=true; window.loadDadosEscola=novo; try{ loadDadosEscola=novo; }catch(e){}
+  })();
+  /* se os alunos já estavam carregados quando este bloco correu */
+  setTimeout(function(){ try{ if(!demo() && APLICADA<0 && typeof ALUNOS!=='undefined' && ALUNOS.length) aplicarDaBase(); }catch(e){} }, 2500);
+
+  /* ── janela simples ── */
+  function janela(titulo, corpo, botoes){
+    fechar();
+    var ov=document.createElement('div'); ov.id='saida-modal';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML='<div class="card" style="max-width:520px;width:100%;margin:0;max-height:90vh;overflow:auto"><div class="ch"><span class="ct">'+titulo+'</span><button class="btn btn-g btn-sm" onclick="window.__saidaFechar()"><i class="ti ti-x"></i></button></div><div class="cb" style="padding:16px">'+corpo+'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">'+botoes+'</div></div></div>';
+    ov.addEventListener('click', function(ev){ if(ev.target===ov) fechar(); });
+    document.body.appendChild(ov);
+  }
+  function fechar(){ var o=document.getElementById('saida-modal'); if(o) o.remove(); }
+  window.__saidaFechar=fechar;
+  function lbl(t){ return '<label style="display:block;font-size:12px;font-weight:600;color:var(--t2);margin:10px 0 4px">'+t+'</label>'; }
+
+  /* ── Anular matrícula ── */
+  function resumoAnular(a){
+    var d=(document.getElementById('sai-data')||{}).value||hoje(), ms=mesDe(d);
+    var antes={prop:0,multa:0,n:0}, depois=0;
+    (a.propinas||[]).forEach(function(p,i){ if(!p) return; var m=(typeof p.m==='number')?p.m:(i+1), e; try{ e=window.__estadoPropina(p); }catch(_){ e=p.st; }
+      if(m<ms && e==='divida'){ antes.prop+=Number(p.v)||0; try{ antes.multa+=window.__multaDe(p)||0; }catch(_){} antes.n++; }
+      if(m>=ms && m<=11 && (p.st==='npago'||p.st==='multa')) depois+=Number(p.v)||0; });
+    var el=document.getElementById('sai-resumo'); if(!el) return;
+    el.innerHTML='<div class="ib-box ib-am" style="margin-top:12px;font-size:12px;line-height:1.5"><div>'
+      +'<b>A partir de '+(MN[ms-1]||'—')+'</b>, as propinas deste aluno deixam de contar no esperado e na dívida ('+n0(depois)+' MZM por pagar deixam de contar).'
+      +(antes.n?('<br>Fica por pagar de antes da saída: <b>'+n0(antes.prop)+' MZM</b> de propinas'+(antes.multa?(' e <b>'+n0(antes.multa)+' MZM</b> de multas'):'')+' — passa para «Alunos que saíram», fora da dívida corrente.'):'<br>Não deixa dívida de antes da saída.')
+      +'<br>Os pagamentos já feitos ficam registados.</div></div>';
+  }
+  function minSaida(ano){ var m=ano+'-01-01'; if(papel()==='secretario'){ var d=new Date(); d.setDate(d.getDate()-30); var s=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); if(s>m) m=s; } return m; }
+  window.__anularMatricula=function(localId){
+    if(!podeAnular()){ t('Só a direcção e a secretaria anulam matrículas'); return; }
+    var a=ALUNOS.find(function(x){ return x.id===localId; }); if(!a){ t('Aluno não encontrado'); return; }
+    var ano=anoAct();
+    var corpo='<div style="font-size:13px;margin-bottom:4px"><b>'+esc(a.nome)+'</b> <span style="color:var(--t3)">'+esc(a.num||'')+' · '+esc(a.turma||'')+'</span></div>'
+      +lbl('Motivo')+'<select class="ffi" id="sai-motivo">'+SAIU.map(function(k){ return '<option value="'+k+'">'+MOT[k]+'</option>'; }).join('')+'</select>'
+      +lbl('Data de saída')+'<input class="ffi" type="date" id="sai-data" value="'+hoje()+'" min="'+minSaida(ano)+'" max="'+hoje()+'">'
+      +(papel()==='secretario'?'<div style="font-size:11px;color:var(--t3);margin-top:3px">A secretaria regista saídas até 30 dias para trás; para datas anteriores, peça à direcção.</div>':'')
+      +lbl('Observação (opcional)')+'<textarea class="ffi" id="sai-obs" rows="2" maxlength="300" placeholder="Ex.: mudou de cidade; pedido do encarregado em …"></textarea>'
+      +'<div id="sai-resumo"></div>';
+    janela('<i class="ti ti-user-off"></i> Anular matrícula', corpo,
+      '<button class="btn btn-g btn-sm" onclick="window.__saidaFechar()">Cancelar</button><button class="btn btn-p btn-sm" id="sai-ok" style="background:var(--r);border-color:var(--r)"><i class="ti ti-user-off"></i> Anular matrícula</button>');
+    var dt=document.getElementById('sai-data'); dt.addEventListener('change', function(){ resumoAnular(a); }); resumoAnular(a);
+    document.getElementById('sai-ok').onclick=function(){ confirmarAnular(a, this); };
+  };
+  async function confirmarAnular(a, btn){
+    var estado=document.getElementById('sai-motivo').value, data=document.getElementById('sai-data').value, obs=String(document.getElementById('sai-obs').value||'').trim().slice(0,300);
+    if(SAIU.indexOf(estado)<0){ t('Escolha o motivo'); return; }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(data) || data>hoje()){ t('Data de saída inválida'); return; }
+    if(parseInt(data.slice(0,4),10)!==anoAct()){ t('A data tem de ser do ano lectivo '+anoAct()); return; }
+    if(data<minSaida(anoAct())){ t('A secretaria só regista saídas dos últimos 30 dias — peça à direcção'); return; }
+    var motivo=MOT[estado]+(obs?(' — '+obs):'');
+    btn.disabled=true;
+    var info={estado:estado,data_saida:data,motivo_saida:motivo,saida_por:nomeQuem(),saida_em:new Date().toISOString(),data_regresso:null};
+    if(!demo()){
+      if(!a._dbId || !anoIdAct()){ btn.disabled=false; t('Ano lectivo ainda a carregar — tente de novo'); return; }
+      var r=await window._supabase.rpc('matricula_anular',{p_aluno:a._dbId,p_ano:anoIdAct(),p_estado:estado,p_motivo:motivo,p_data:data});
+      if(r.error){ btn.disabled=false; t('Não foi possível anular: '+r.error.message); return; }
+      if(r.data&&r.data.por) info.saida_por=r.data.por;
+    }
+    marcar(a, info); tirar(a);
+    try{ (a.hist=a.hist||[]).push({data:data,tipo:'Saída',desc:motivo}); }catch(e){}
+    fechar(); t('Matrícula anulada — '+a.nome+' passa para «Alunos que saíram»');
+    try{ go('alunos-saidos'); }catch(e){}
+  }
+
+  /* ── Reactivar (só a direcção) ── */
+  window.__reactivarMatricula=function(dbOrId){
+    if(!podeReactivar()){ t('Só a direcção reactiva matrículas'); return; }
+    var a=window.ALUNOS_SAIDOS.find(function(x){ return String(x._dbId)===String(dbOrId) || String(x.id)===String(dbOrId); }); if(!a){ t('Aluno não encontrado'); return; }
+    var s=a._saida||{};
+    janela('<i class="ti ti-user-check"></i> Reactivar matrícula',
+      '<div style="font-size:13px"><b>'+esc(a.nome)+'</b> saiu em '+dmy(s.data_saida)+' ('+esc(s.motivo_saida||MOT[s.estado]||'')+').</div>'
+      +lbl('Data de regresso')+'<input class="ffi" type="date" id="reg-data" value="'+hoje()+'" min="'+esc(String(s.data_saida||'').slice(0,10))+'" max="'+hoje()+'">'
+      +'<div class="ib-box ib-am" style="margin-top:12px;font-size:12px"><div>As propinas voltam a contar a partir do mês de regresso. Os meses em que esteve fora não contam.</div></div>',
+      '<button class="btn btn-g btn-sm" onclick="window.__saidaFechar()">Cancelar</button><button class="btn btn-p btn-sm" id="reg-ok"><i class="ti ti-user-check"></i> Reactivar</button>');
+    document.getElementById('reg-ok').onclick=async function(){
+      var d=document.getElementById('reg-data').value, btn=this;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(d) || d>hoje() || (s.data_saida && d<String(s.data_saida).slice(0,10))){ t('Data de regresso inválida'); return; }
+      btn.disabled=true;
+      var info=Object.assign({}, s, {estado:'activa', data_regresso:d, regresso_por:nomeQuem()});
+      if(!demo()){
+        var r=await window._supabase.rpc('matricula_reactivar',{p_aluno:a._dbId,p_ano:anoIdAct(),p_data:d});
+        if(r.error){ btn.disabled=false; t('Não foi possível reactivar: '+r.error.message); return; }
+      }
+      marcar(a, info); repor(a);
+      try{ (a.hist=a.hist||[]).push({data:d,tipo:'Regresso',desc:'Matrícula reactivada'}); }catch(e){}
+      fechar(); t(a.nome+' voltou a estar activo — conta a partir de '+MN[mesDe(d)-1]); render();
+    };
+  };
+
+  /* ── Ecrã «Alunos que saíram» ── */
+  function render(){
+    var el=document.getElementById('saidos-c'); if(!el) return;
+    if(!podeVer()){ el.innerHTML='<div class="ib-box ib-re"><i class="ti ti-lock"></i> Acesso restrito à secretaria e à direcção.</div>'; return; }
+    var L=window.ALUNOS_SAIDOS.slice().sort(function(x,y){ return String((y._saida||{}).data_saida).localeCompare(String((x._saida||{}).data_saida)); });
+    var T={n:L.length,prop:0,multa:0,dev:0};
+    var linhas=L.map(function(a){
+      var s=a._saida||{}, d=dividaAntes(a); T.prop+=d.prop; T.multa+=d.multa; if(d.prop+d.multa>0) T.dev++;
+      return '<tr><td><div style="font-weight:700">'+esc(a.nome)+'</div><div style="font-size:11px;color:var(--t3);font-family:var(--fm)">'+esc(a.num||'')+'</div></td>'
+        +'<td><span class="badge bin">'+esc(a.turma||'—')+'</span></td>'
+        +'<td><span class="badge bne">'+esc(MOT[s.estado]||s.estado||'—')+'</span><div style="font-size:11px;color:var(--t2);margin-top:3px">'+dmy(s.data_saida)+(s.saida_por?(' · '+esc(s.saida_por)):'')+'</div>'
+          +(s.motivo_saida?('<div style="font-size:11px;color:var(--t3);max-width:260px">'+esc(s.motivo_saida)+'</div>'):'')+'</td>'
+        +'<td style="text-align:right">'+(d.prop?('<b style="color:var(--r)">'+n0(d.prop)+'</b><div style="font-size:11px;color:var(--t3)">'+esc(d.meses.join(', '))+'</div>'):'—')+'</td>'
+        +'<td style="text-align:right;color:var(--am)">'+(d.multa?n0(d.multa):'—')+'</td>'
+        +'<td style="text-align:right">'+(podeReactivar()?'<button class="btn btn-g btn-sm" data-id="'+esc(a._dbId||a.id)+'" onclick="window.__reactivarMatricula(this.dataset.id)"><i class="ti ti-user-check"></i> Reactivar</button>':'')+'</td></tr>';
+    }).join('');
+    var kpi=function(tt,v,c,sub){ return '<div class="card" style="margin:0"><div class="cb" style="text-align:center;padding:14px"><div style="font-size:22px;font-weight:800;color:'+c+'">'+v+'</div><div style="font-size:12px;color:var(--t2)">'+tt+'</div>'+(sub?'<div style="font-size:11px;color:var(--t3);margin-top:2px">'+sub+'</div>':'')+'</div></div>'; };
+    el.innerHTML='<div class="ib-box ib-am" style="margin-bottom:14px;font-size:12px"><i class="ti ti-info-circle"></i><div>Alunos com a matrícula de '+anoAct()+' anulada. O registo e os pagamentos ficam; as propinas a partir da saída não contam no esperado nem na dívida. O que ficou por pagar de antes da saída aparece aqui, à parte da dívida corrente.</div></div>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px">'
+      +kpi('Alunos que saíram',T.n,'var(--t2)')+kpi('Dívida de antes da saída',n0(T.prop)+' MZM','var(--r)',T.dev+' aluno(s) · só propinas')+kpi('Multas de antes da saída',n0(T.multa)+' MZM','var(--am)','à parte')+'</div>'
+      +'<div class="card"><div class="ch"><span class="ct">Lista</span><span style="font-size:12px;color:var(--t3)">'+T.n+' aluno(s)</span></div><div class="tw"><table><thead><tr><th>Aluno</th><th>Turma</th><th>Saída</th><th style="text-align:right">Dívida antes da saída (propinas)</th><th style="text-align:right">Multas</th><th></th></tr></thead><tbody>'
+      +(linhas||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">Nenhuma matrícula anulada este ano.</td></tr>')
+      +'</tbody></table></div></div>';
+  }
+  window.rAlunosSaidos=render;
+  function garantirVista(){
+    if(document.getElementById('v-alunos-saidos')) return;
+    var main=document.getElementById('main')||document.querySelector('.main')||document.body;
+    var v=document.createElement('div'); v.className='view'; v.id='v-alunos-saidos';
+    v.innerHTML='<div class="ph"><div><div class="bc"><span style="cursor:pointer;color:var(--t2)" onclick="go(\'alunos\')">Alunos</span><span>›</span><span class="cr">Saíram</span></div><div class="ph-title">Alunos que saíram</div><div class="ph-sub">Matrículas anuladas — desistências, transferências e outras</div></div><div class="ph-right"><button class="btn btn-g btn-sm" onclick="go(\'alunos\')"><i class="ti ti-arrow-left"></i> Alunos</button></div></div><div id="saidos-c"></div>';
+    main.appendChild(v);
+  }
+  garantirVista();
+  try{ VM['alunos-saidos']='v-alunos-saidos'; }catch(e){}
+  try{ if(typeof RENDER_MAP!=='undefined') RENDER_MAP['alunos-saidos']=function(){ render(); }; }catch(e){}
+  function mostrar(){
+    garantirVista();
+    document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
+    document.getElementById('v-alunos-saidos').classList.add('on');
+    window.__viewActual='alunos-saidos'; render();
+  }
+
+  /* botões: «Saíram (N)» na lista de alunos, aviso no ecrã de Dívidas, «Anular matrícula» na ficha */
+  function botaoAlunos(){
+    var h=document.querySelector('#v-alunos .ph-right'); if(!h || !podeVer()) return;
+    var b=document.getElementById('btn-al-saidos');
+    if(!b){ b=document.createElement('button'); b.id='btn-al-saidos'; b.className='btn btn-g btn-sm'; b.onclick=function(){ go('alunos-saidos'); }; h.appendChild(b); }
+    b.innerHTML='<i class="ti ti-user-off"></i> Saíram ('+window.ALUNOS_SAIDOS.length+')';
+  }
+  function avisoDividas(){
+    var v=document.getElementById('v-dividas-u'), c=document.getElementById('dividas-u-c'); if(!v||!c) return;
+    var box=document.getElementById('dividas-saidos');
+    var tot={prop:0,multa:0,n:0}; window.ALUNOS_SAIDOS.forEach(function(a){ var d=dividaAntes(a); if(d.prop+d.multa>0){ tot.n++; tot.prop+=d.prop; tot.multa+=d.multa; } });
+    if(!tot.n){ if(box) box.remove(); return; }
+    if(!box){ box=document.createElement('div'); box.id='dividas-saidos'; v.insertBefore(box, c); }
+    box.innerHTML='<div class="ib-box ib-am" style="margin-bottom:12px;font-size:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><i class="ti ti-user-off"></i><span>Fora desta lista: <b>'+tot.n+'</b> aluno(s) que saíram deixaram <b>'+n0(tot.prop)+' MZM</b> de propinas'+(tot.multa?(' e <b>'+n0(tot.multa)+' MZM</b> de multas'):'')+' por pagar.</span><button class="btn btn-g btn-sm" onclick="go(\'alunos-saidos\')">Ver alunos que saíram</button></div>';
+  }
+  function botaoFicha(){
+    var h=document.querySelector('#v-aluno-p .ph-right'); if(!h) return;
+    var b=document.getElementById('btn-ap-anular');
+    if(!podeAnular()){ if(b) b.remove(); return; }
+    if(!b){ b=document.createElement('button'); b.id='btn-ap-anular'; b.className='btn btn-g btn-sm'; b.style.color='var(--r)'; b.innerHTML='<i class="ti ti-user-off"></i> Anular matrícula'; b.onclick=function(){ try{ window.__anularMatricula(curAlunoId); }catch(e){} }; h.insertBefore(b, h.firstChild); }
+  }
+  function embrulharGo(){
+    if(typeof window.go!=='function' || window.go.__saidas) return;
+    var ant=window.go;
+    var novo=function(id){
+      if(id==='alunos-saidos'){ try{ mostrar(); }catch(e){ console.warn('[saídas]', e&&e.message); } return; }
+      var r=ant.apply(this, arguments);
+      try{ if(id==='alunos') botaoAlunos(); else if(id==='dividas'||id==='multas') avisoDividas(); else if(id==='aluno-p') botaoFicha(); }catch(e){}
+      return r;
+    };
+    novo.__saidas=true; Object.keys(ant).forEach(function(k){ try{ novo[k]=ant[k]; }catch(e){} });
+    window.go=novo; try{ go=novo; }catch(e){}
+  }
+  embrulharGo(); setInterval(embrulharGo, 2000);
 })();
 </script>
 </body>
