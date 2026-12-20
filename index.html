@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.298</span>
+    <span class="logo-ver">v6.299</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -18874,7 +18874,11 @@ function rFinDashboard() {
   const mesAtual = (new Date()).getMonth()+1;
   const totalAlunos = ALUNOS.length;
   // Receita prevista: soma da propina real de cada aluno (já com bolsa/isenção) x 12 meses
-  const receitaPrev = ALUNOS.reduce((s,a)=>s+a.propinas.reduce((ss,p)=>ss+(p.st==='isento'?0:(p.v||0)),0),0);
+  /* v6.299: contas únicas — propinas Jan–Nov (__cobrancaPropinas), receita confirmada (__receita), despesas do ano */
+  const __C = (window.__cobrancaPropinas?window.__cobrancaPropinas():null);
+  const __R = (window.__receita?window.__receita():null);
+  const __DA = (window.__despesasAno?window.__despesasAno():(typeof DESPESAS_REG!=='undefined'?DESPESAS_REG:[]));
+  const receitaPrev = __C ? __C.total.previsto : ALUNOS.reduce((s,a)=>s+a.propinas.reduce((ss,p)=>ss+(p.st==='isento'?0:(p.v||0)),0),0);
   // Entradas/Saidas: fonte ÚNICA partilhada com o Painel Executivo
   const __ftD = (window.__finTotais?window.__finTotais():{entradas:0,entradasConf:0,entradasPorConf:0,saidas:0});
   const pagsValidos = PAGAMENTOS.filter(p=>p.estado!=='estornado' && (p.valorTotal||0)>0);
@@ -18886,19 +18890,19 @@ function rFinDashboard() {
   // Dividas: propinas VENCIDAS e nao pagas (só a propina; as multas contam à parte)
   const totalDivida = ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>(window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida').reduce((ss,p)=>ss+(p.v||0),0),0);
   // Por vencer (meses futuros, nao sao divida) - propina real com bolsa
-  const porVencer = ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>p.st==='npago' && p.m>mesAtual).reduce((ss,p)=>ss+(p.v||0),0),0);
+  const porVencer = __C ? __C.total.futuro : ALUNOS.reduce((s,a)=>s+a.propinas.filter(p=>p.st==='npago' && p.m>mesAtual).reduce((ss,p)=>ss+(p.v||0),0),0);
   const saldoActual = totalEntradas - totalSaidas;
   // Saldo mensal (entradas - saidas por mes) para o grafico de linha
   const DESP = (typeof DESPESAS_REG!=='undefined'?DESPESAS_REG:[]);
   const saldoMensal = Array.from({length:12},(_,mi)=>{
     const mm = mi+1;
-    const ent = PAGAMENTOS.filter(p=>p.data && parseInt(p.data.slice(5,7),10)===mm && p.estado!=='estornado').reduce((s,p)=>s+(p.valorTotal||0),0);
-    const sai = DESP.filter(d=>d.data && parseInt(d.data.slice(5,7),10)===mm).reduce((s,d)=>s+(d.valor||0),0);
+    const ent = __R ? __R.porMes[mm].total : PAGAMENTOS.filter(p=>p.data && parseInt(p.data.slice(5,7),10)===mm && p.estado!=='estornado').reduce((s,p)=>s+(p.valorTotal||0),0);
+    const sai = __DA.filter(d=>{ const dm=(d.mes!=null)?parseInt(d.mes,10):(d.data?parseInt(String(d.data).slice(5,7),10):0); return dm===mm; }).reduce((s,d)=>s+(Number(d.valor)||0),0);
     return ent - sai;
   });
   // Cobranca mensal de propinas (barras) - mantido
   const M = (typeof MESES_ABBR!=='undefined'?MESES_ABBR:['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']);
-  const cobrancaMensal = Array.from({length:12},(_,mi)=>{
+  const cobrancaMensal = __C ? __C.meses.map((x,mi)=>({mes:M[mi], valor:x.pago, expected:x.previsto})) : Array.from({length:12},(_,mi)=>{
     const pago = ALUNOS.reduce((s,a)=>{ const p=a.propinas[mi]; return s+((p&&p.st==='pago')?(p.v||0):0); },0);
     const expected = ALUNOS.reduce((s,a)=>{ const p=a.propinas[mi]; return s+((p&&p.st!=='isento')?(p.v||0):0); },0);
     return {mes:M[mi], valor:pago, expected:expected};
@@ -18906,15 +18910,16 @@ function rFinDashboard() {
   // v6.110 — Balanço do MÊS ACTUAL (esperado com bolsas / recebido / em dívida / multa)
   const _mi0 = mesAtual-1;
   const _mesNome = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][_mi0];
-  const espMes = ALUNOS.reduce((s,a)=>{ const p=(a.propinas||[])[_mi0]; return s+((p&&p.st!=='isento')?(p.v||vp):0); },0);
-  const recMes = ALUNOS.reduce((s,a)=>{ const p=(a.propinas||[])[_mi0]; return s+((p&&p.st==='pago')?(p.v||vp):0); },0);
-  const divMes = Math.max(0, espMes - recMes);
-  const multaDevida = ALUNOS.reduce((s,a)=>s+(a.propinas||[]).reduce((ss,p)=>ss+((p&&p.st==='multa')?Math.round((p.v||0)*((p.multaPct||0)/100)):0),0),0);
+  const __cm = (__C && __C.meses[_mi0]) ? __C.meses[_mi0] : {previsto:0,pago:0,divida:0,futuro:0};
+  const espMes = __C ? __cm.previsto : ALUNOS.reduce((s,a)=>{ const p=(a.propinas||[])[_mi0]; return s+((p&&p.st!=='isento')?(p.v||vp):0); },0);
+  const recMes = __C ? __cm.pago : ALUNOS.reduce((s,a)=>{ const p=(a.propinas||[])[_mi0]; return s+((p&&p.st==='pago')?(p.v||vp):0); },0);
+  const divMes = __C ? __cm.divida : Math.max(0, espMes - recMes);   /* só o que já venceu; antes do vencimento não é dívida */
+  const multaDevida = ALUNOS.reduce((s,a)=>s+(a.propinas||[]).reduce((ss,p)=>ss+(((window.__estadoPropina?window.__estadoPropina(p):p.st)==='divida')?(window.__multaDe?window.__multaDe(p):0):0),0),0);
   const fmt = n => (n||0).toLocaleString('pt-PT');
   const mesCardsHtml = [
     {l:'Esperado', v:fmt(espMes), sub:'Propinas devidas em '+_mesNome+' (já com bolsas)', c:'var(--a)', ic:'ti-target'},
     {l:'Recebido', v:fmt(recMes), sub:'Propinas de '+_mesNome+' já pagas', c:'var(--g)', ic:'ti-cash', fn:'__verEntradas('+mesAtual+','+mesAtual+')'},
-    {l:'Em dívida', v:fmt(divMes), sub:'Esperado − recebido neste mês', c:'var(--am)', ic:'ti-alert-triangle', fn:'__verDividas()'},
+    {l:'Em dívida', v:fmt(divMes), sub:(_mi0>10?'Dezembro não tem propina':(__cm.futuro>0?'Ainda não venceu: '+fmt(__cm.futuro)+' por vencer':'Propinas de '+_mesNome+' vencidas e por pagar')), c:'var(--am)', ic:'ti-alert-triangle', fn:'__verDividas()'},
     {l:'Multa em dívida', v:fmt(multaDevida), sub:'Multas de atraso por pagar (total)', c:'var(--r)', ic:'ti-cash-off'}
   ].map(k=>`<div ${k.fn?`onclick="${k.fn}"`:''} style="background:var(--card);border:1px solid var(--b);border-radius:var(--rad);padding:16px;text-align:center;position:relative;overflow:hidden;cursor:${k.fn?'pointer':'default'}"><div style="position:absolute;top:0;left:0;right:0;height:3px;background:${k.c}"></div><i class="ti ${k.ic}" style="color:${k.c};font-size:20px;display:block;margin-bottom:6px"></i><div style="font-size:18px;font-weight:800;color:${k.c}">${k.v} MZM</div><div style="font-size:11px;color:var(--t);font-weight:700;margin-top:2px">${k.l}${k.fn?' <i class=\"ti ti-external-link\" style=\"font-size:9px;color:var(--t3)\"></i>':''}</div><div style="font-size:9px;color:var(--t3);margin-top:3px">${k.sub}</div></div>`).join('');
   const _entrMes = (typeof __entradasDoMes==='function')?__entradasDoMes(mesAtual):[];
@@ -18936,7 +18941,7 @@ function rFinDashboard() {
     +_linhasMini
     +(_entrMes.length?('<div style="margin-top:10px;text-align:right"><button class="btn btn-g btn-sm" onclick="go(\'dash-entradas\')"><i class="ti ti-list"></i> Ver todas as entradas</button></div>'):'')
     +'</div>';
-  const mesBlockHtml = '<div class="card" style="margin-bottom:20px"><div class="ch"><span class="ct"><i class="ti ti-calendar-dollar" style="margin-right:6px"></i>Balanço de '+_mesNome+' '+((new Date()).getFullYear())+'</span><button class="btn btn-g btn-sm" onclick="exportarEntradasMes('+mesAtual+')"><i class="ti ti-download"></i> Exportar entradas</button></div><div class="cb"><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">'+mesCardsHtml+'</div>'+_detalheHtml+'</div></div>';
+  const mesBlockHtml = '<div class="card" style="margin-bottom:20px"><div class="ch"><span class="ct"><i class="ti ti-calendar-dollar" style="margin-right:6px"></i>Balanço de '+_mesNome+' '+(window.__anoVista?window.__anoVista():(new Date()).getFullYear())+'</span><button class="btn btn-g btn-sm" onclick="exportarEntradasMes('+mesAtual+')"><i class="ti ti-download"></i> Exportar entradas</button></div><div class="cb"><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">'+mesCardsHtml+'</div>'+_detalheHtml+'</div></div>';
   /* v6.168: KPI "Salários do mês" + cada KPI abre o ecrã respectivo */
   const _folhaMesR = (typeof window.__folhaResumoMes==='function') ? window.__folhaResumoMes(mesAtual) : {custo:0,liquido:0,n:0,aprovada:false};
   const kpisHtml = [
@@ -40486,7 +40491,7 @@ window.trimestreActual = function(d){
   function dados(){
     var mes=window.__relFinMes;
     var P=(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[]).filter(function(p){ return p && (window.__rcConta ? (window.__rcConta(p) && window.__rcMes(p)>=0) : p.estado!=='estornado'); });   /* v6.294: só confirmados do ano lectivo (receita única) */
-    var D=(window.DESPESAS_REG&&Array.isArray(window.DESPESAS_REG))?window.DESPESAS_REG:[];
+    var D=window.__despesasAno?window.__despesasAno():((window.DESPESAS_REG&&Array.isArray(window.DESPESAS_REG))?window.DESPESAS_REG:[]);   /* v6.299: só o ano lectivo */
     var Pf= mes? P.filter(function(p){ return (window.__rcMes?window.__rcMes(p):mesDe(p.data))===mes; }) : P;
     var Df= mes? D.filter(function(d){ var m=(d.mes!=null)?parseInt(d.mes,10):mesDe(d.data); return m===mes; }) : D;
     var recebido=Pf.reduce(function(s,p){ return s+(p.valorTotal||0); },0);
@@ -40510,12 +40515,12 @@ window.trimestreActual = function(d){
     var taxa=(typeof window.__taxaCobranca==='function')? window.__taxaCobranca(1,11) : ((pagoTot+dividaTot)>0? Math.round(pagoTot/(pagoTot+dividaTot)*100):0);   /* v6.294: definição única */
     var canal={}; Pf.forEach(function(p){ var c=p.canal||'—'; canal[c]=(canal[c]||0)+(p.valorTotal||0); });
     var pagantes={}; Pf.forEach(function(p){ if(p.alunoNum) pagantes[p.alunoNum]=1; });
-    var propMesDiv=0, propMesPag=0;
-    if(mes){ AL.forEach(function(a){ (a.propinas||[]).forEach(function(p){ if((p.m||0)!==mes) return; if(ep(p)==='divida') propMesDiv++; else if(p.st==='pago') propMesPag++; }); }); }
+    var propMesDiv=0, propMesPag=0, dividaMes=0, multaMes=0;
+    if(mes){ AL.forEach(function(a){ (a.propinas||[]).forEach(function(p){ if((p.m||0)!==mes) return; if(ep(p)==='divida'){ propMesDiv++; dividaMes+=Number(p.v)||0; multaMes+=totProp(p)-(Number(p.v)||0); } else if(p.st==='pago') propMesPag++; }); }); }
     return {mes:mes,P:P,D:D,Pf:Pf,Df:Df,recebido:recebido,despesas:despesas,saldo:recebido-despesas,
       AL:AL,comDiv:comDiv,emDia:emDia,nunca:nunca,dividaTot:dividaTot,multaTot:multaTot,pagoTot:pagoTot,futuroTot:futuroTot,
       distrib:distrib,porClasse:porClasse,porClasseM:porClasseM,devs:devs,taxa:taxa,canal:canal,
-      nPagantes:Object.keys(pagantes).length,propMesDiv:propMesDiv,propMesPag:propMesPag};
+      nPagantes:Object.keys(pagantes).length,propMesDiv:propMesDiv,propMesPag:propMesPag,dividaMes:dividaMes,multaMes:multaMes};
   }
 
   function kpi(v,l,s,cor,ic){
@@ -40620,10 +40625,13 @@ window.trimestreActual = function(d){
           kpi(money(d.recebido),'Recebido', mes?'Pagamentos de '+MESES[mes-1]:'Total do ano','var(--g)','ti-coin')
         + kpi(money(d.despesas),'Despesas', mes?'Gastos de '+MESES[mes-1]:'Total do ano','var(--r)','ti-receipt')
         + kpi(money(d.saldo),'Saldo', d.saldo>=0?'Recebido − Despesas':'Défice', d.saldo>=0?'var(--g)':'var(--r)','ti-trending-up')
-        + kpi(money(d.dividaTot),'Dívida (propinas)','Vencida e não paga, sem multas','var(--r)','ti-alert-circle')
+        + (mes ? kpi(money(d.dividaMes),'Dívida de '+MESES[mes-1],'Propinas deste mês vencidas e por pagar · ano: '+money(d.dividaTot),'var(--r)','ti-alert-circle')
+               : kpi(money(d.dividaTot),'Dívida (propinas)','Vencida e não paga, sem multas','var(--r)','ti-alert-circle'))
       )
-      + grid(4, kpi(money(d.multaTot),'Multas por pagar','Contam à parte da dívida','var(--am)','ti-cash-off')
-        + kpi(money(d.dividaTot+d.multaTot),'Total a cobrar','Dívida + multas','var(--t2)','ti-sum') );
+      + (mes ? grid(4, kpi(money(d.multaMes),'Multas de '+MESES[mes-1],'Contam à parte da dívida · ano: '+money(d.multaTot),'var(--am)','ti-cash-off')
+                   + kpi(money(d.dividaMes+d.multaMes),'Total a cobrar de '+MESES[mes-1],'Dívida + multas deste mês','var(--t2)','ti-sum'))
+             : grid(4, kpi(money(d.multaTot),'Multas por pagar','Contam à parte da dívida','var(--am)','ti-cash-off')
+                   + kpi(money(d.dividaTot+d.multaTot),'Total a cobrar','Dívida + multas','var(--t2)','ti-sum')) );
 
     if(!mes){
       html+= grid(4,
@@ -40657,10 +40665,13 @@ window.trimestreActual = function(d){
       var el=document.getElementById('relatorio-fin-c'); if(!el){ toast('Abra o relatório primeiro'); return; }
       var mes=window.__relFinMes;
       var periodo = mes? (MESES[mes-1]+' de '+anoL()) : ('Ano lectivo '+anoL());
-      var escola=''; try{ escola=(window.ESCOLA_SETTINGS&&ESCOLA_SETTINGS.nome)||(typeof CONFIG!=='undefined'&&CONFIG.nomeEscola)||'Colégio'; }catch(e){ escola='Colégio'; }
-      var w=window.open('','_blank'); if(!w){ toast('Permita pop-ups para exportar'); return; }
+      var escola=''; try{ escola=((typeof ESCOLA_SETTINGS!=='undefined'&&ESCOLA_SETTINGS)?ESCOLA_SETTINGS.nome:'')||(typeof CONFIG!=='undefined'&&CONFIG.nomeEscola)||'Escola'; }catch(e){ escola='Escola'; }
+      /* v6.299: sem o selector de período; cores do ecrã definidas na janela; abre dentro da app */
+      var _cl=el.cloneNode(true); if(_cl.firstElementChild) _cl.removeChild(_cl.firstElementChild);
+      var _docHtml=null, w={document:{ write:function(h){ _docHtml=h; }, close:function(){} }};
       w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Relatório Financeiro — '+esc(periodo)+'</title><style>'
-        +'body{font-family:Arial,Helvetica,sans-serif;color:#111;padding:24px;font-size:12px}'
+        +':root{--g:#16a34a;--r:#dc2626;--am:#d97706;--a:#4f8ef7;--tl:#0d9488;--t:#111;--t2:#475569;--t3:#94a3b8;--card:#fff;--b:#e2e8f0;--rad:8px;--bg:#fff}'
+        +'body{font-family:Arial,Helvetica,sans-serif;color:#111;padding:24px;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
         +'.hdr{border-bottom:3px solid #0D1526;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-start}'
         +'.esc{font-size:18px;font-weight:800}.tipo{font-size:13px;font-weight:800;text-transform:uppercase;color:#4f8ef7;text-align:right}'
         +'table{width:100%;border-collapse:collapse;margin-bottom:14px}th,td{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left}'
@@ -40671,13 +40682,15 @@ window.trimestreActual = function(d){
         +'.no-print{text-align:center;margin-bottom:14px}.no-print button{padding:9px 20px;background:#0D1526;border:none;border-radius:8px;color:#fff;font-weight:700;cursor:pointer}'
         +'@media print{.no-print{display:none}body{padding:10mm}}'
         +'</style></head><body>'
-        +'<div class="no-print"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>'
+        +(typeof abrirJanela==='function'?'':'<div class="no-print"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>')
         +'<div class="hdr"><div><div class="esc">'+esc(escola)+'</div><div style="font-size:10px;color:#64748b">'+esc(periodo)+'</div></div>'
         +'<div><div class="tipo">Relatório Financeiro</div><div style="font-size:9px;color:#94a3b8;text-align:right">Emitido a '+new Date().toLocaleDateString('pt-PT')+'</div></div></div>'
-        +el.innerHTML
+        +_cl.innerHTML
         +'<div style="display:flex;justify-content:space-between;margin-top:40px;font-size:11px;color:#475569"><div style="width:40%;border-top:1px solid #94a3b8;text-align:center;padding-top:6px">O Gestor</div><div style="width:40%;border-top:1px solid #94a3b8;text-align:center;padding-top:6px">A Direcção</div></div>'
         +'</body></html>');
       w.document.close();
+      if(typeof abrirJanela==='function') abrirJanela(_docHtml, 'Relatório Financeiro — '+periodo);
+      else { var _w=window.open('','_blank'); if(!_w){ toast('Permita pop-ups para exportar'); return; } _w.document.write(_docHtml); _w.document.close(); }
     }catch(e){ toast('Erro ao exportar: '+(e&&e.message)); }
   };
 })();
@@ -51268,7 +51281,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     {id:'devedores', ic:'ti-alert-triangle', t:'Lista de devedores', d:'Quem deve, quanto, há quanto tempo, com contacto do encarregado'},
     {id:'pagantes',  ic:'ti-receipt',        t:'Lista de pagantes',  d:'Todos os pagamentos de um período, com recibo e forma de pagamento'},
     {id:'mapa',      ic:'ti-table',          t:'Mapa de propinas',   d:'Por turma: cada aluno, mês a mês — pago, dívida ou por vencer'},
-    {id:'caixa',     ic:'ti-cash-register',  t:'Fecho de caixa',     d:'O que entrou num dia, por forma de pagamento e por pessoa'},
+    {id:'caixa',     ic:'ti-cash-register',  t:'Pagamentos do dia',  d:'Lista para conferir o dia, por forma de pagamento e por pessoa (o fecho oficial faz-se em Fecho de caixa)'},
     {id:'cobranca',  ic:'ti-chart-bar',      t:'Cobrança mensal',    d:'Esperado, cobrado e em dívida em cada mês, com a percentagem'},
     {id:'dividaturma', ic:'ti-hourglass',    t:'Dívida por turma',   d:'Por turma ou classe: devedores, total e há quanto tempo se deve'},
     {id:'bolsas',    ic:'ti-discount-2',     t:'Bolsas e isenções',  d:'Bolseiros, isenções e descontos, e quanto custam à escola'},
@@ -51394,16 +51407,17 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     }).sort(function(a,b){ return String(a.data).localeCompare(String(b.data)) || String(reciboDe(a)).localeCompare(String(reciboDe(b))); });
   }
   function tabPagantes(f){
-    var L=dadosPagantes(f), tot=0, porForma={};
-    L.forEach(function(p){ var v=Number(p.valorTotal)||0; tot+=v; var k=CANAIS[p.canal]||p.canal||'—'; porForma[k]=(porForma[k]||0)+v; });
+    var L=dadosPagantes(f), tot=0, porForma={}, pc=0, npc=0;   /* v6.299: total = só confirmados (como a receita) */
+    L.forEach(function(p){ var v=Number(p.valorTotal)||0; if(p.estado==='por_confirmar'){ pc+=v; npc++; return; } tot+=v; var k=CANAIS[p.canal]||p.canal||'—'; porForma[k]=(porForma[k]||0)+v; });
     return {
       titulo:'Lista de pagantes — '+dmy(f.de||(ano()+'-01-01'))+' a '+dmy(f.ate||hojeISO()),
       cab:['Data','Recibo','Nº','Aluno','Turma','Descrição','Forma','Referência','Estado','Valor (MT)','Registado por'],
       num:[9],
       linhas:L.map(function(p){ return [dmy(p.data),reciboDe(p)||'—',p.alunoNum||'',p.alunoNome||'',p.turmaId||'',descPag(p),CANAIS[p.canal]||p.canal||'—',p.ref||'—',
         p.estado==='por_confirmar'?'Por confirmar':'Confirmado',Number(p.valorTotal)||0,p.registadoPor||'—']; }),
-      totais:['','','','TOTAL ('+L.length+' pagamentos)','','','','','',tot,''],
-      resumo:[['Pagamentos',L.length],['Total recebido',n2(tot)+' MT']].concat(Object.keys(porForma).map(function(k){ return [k, n2(porForma[k])+' MT']; }))
+      totais:['','','','TOTAL CONFIRMADO ('+(L.length-npc)+' pagamentos)','','','','','',tot,''],
+      resumo:[['Pagamentos confirmados',L.length-npc],['Total recebido (confirmado)',n2(tot)+' MT']].concat(Object.keys(porForma).map(function(k){ return [k, n2(porForma[k])+' MT']; }))
+        .concat(npc?[['Por confirmar — fora do total ('+npc+')', n2(pc)+' MT']]:[])
     };
   }
 
@@ -51441,17 +51455,17 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   /* ════ 4. Fecho de caixa ════ */
   function tabCaixa(f){
     var dia=f.dia||hojeISO();
-    var L=pags().filter(function(p){ return p&&p.estado!=='estornado'&&String(p.data||'').slice(0,10)===dia&&(!f.pessoa||(p.registadoPor||'—')===f.pessoa); })
+    var L=pags().filter(function(p){ return p&&(window.__rcConta?(window.__rcConta(p)||p.estado==='por_confirmar'):p.estado!=='estornado')&&String(p.data||'').slice(0,10)===dia&&(!f.pessoa||(p.registadoPor||'—')===f.pessoa); })
       .sort(function(a,b){ return String(reciboDe(a)).localeCompare(String(reciboDe(b))); });
-    var porF={}, porP={}, tot=0;
-    L.forEach(function(p){ var v=Number(p.valorTotal)||0, k=CANAIS[p.canal]||p.canal||'—', q=p.registadoPor||'—'; tot+=v; porF[k]=(porF[k]||0)+v; porP[q]=(porP[q]||0)+v; });
+    var porF={}, porP={}, tot=0, pc=0, npc=0;   /* v6.299: igual ao Fecho de caixa diário — por confirmar fora do total */
+    L.forEach(function(p){ var v=Number(p.valorTotal)||0, k=CANAIS[p.canal]||p.canal||'—', q=p.registadoPor||'—'; if(p.estado==='por_confirmar'){ pc+=v; npc++; return; } tot+=v; porF[k]=(porF[k]||0)+v; porP[q]=(porP[q]||0)+v; });
     return {
-      titulo:'Fecho de caixa — '+dmy(dia),
+      titulo:'Pagamentos do dia — '+dmy(dia),
       cab:['Recibo','Nº','Aluno','Turma','Descrição','Forma','Referência','Registado por','Valor (MT)'],
       num:[8],
       linhas:L.map(function(p){ return [reciboDe(p)||'—',p.alunoNum||'',p.alunoNome||'',p.turmaId||'',descPag(p),CANAIS[p.canal]||p.canal||'—',p.ref||'—',p.registadoPor||'—',Number(p.valorTotal)||0]; }),
-      totais:['','','TOTAL DO DIA ('+L.length+')','','','','','',tot],
-      resumo:[['Total do dia',n2(tot)+' MT']].concat(Object.keys(porF).map(function(k){ return [k, n2(porF[k])+' MT']; }))
+      totais:['','','TOTAL CONFIRMADO ('+(L.length-npc)+')','','','','','',tot],
+      resumo:[['Total do dia (confirmado)',n2(tot)+' MT']].concat(npc?[['Por confirmar — fora do total ('+npc+')', n2(pc)+' MT']]:[]).concat(Object.keys(porF).map(function(k){ return [k, n2(porF[k])+' MT']; }))
         .concat(Object.keys(porP).map(function(k){ return ['Registado por '+k, n2(porP[k])+' MT']; }))
     };
   }
@@ -53079,7 +53093,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   function n0(v){ try{ return Math.round(Number(v)||0).toLocaleString('pt-PT'); }catch(e){ return String(v||0); } }
   function semAc(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
   function estado(p){ try{ return window.__estadoPropina(p); }catch(e){ return (p&&p.st==='npago')?'divida':'pago'; } }
-  function multaDe(p){ try{ return window.__multaDe(p)||0; }catch(e){ return 0; } }
+  function multaDe(p){ try{ return (window.__multaDeBruta||window.__multaDe)(p)||0; }catch(e){ return 0; } }
   function valProp(a,p){ if(p&&p.v!=null&&!isNaN(Number(p.v))) return Number(p.v); try{ return window.__valPropina(a._turmaDbId||a.turma)||0; }catch(e){ return 0; } }
   function acordoDe(a){ try{ var ac=window.__getMultaAcordo(a); return (ac&&ac.estado==='pendente')?ac:null; }catch(e){ return null; } }
   function encDe(a){
@@ -54392,6 +54406,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     return antes!==JSON.stringify(alunoId?(CACHE[alunoId]||null):CACHE);
   }
   window.__carregarAcordosMulta=carregarAcordos;
+  window.__acordosPendentes=function(){ if(demo()){ try{ var o=(typeof CONFIG!=='undefined'&&CONFIG.multaAcordos)||{}; return Object.keys(o).filter(function(k){ return o[k]&&o[k].estado==='pendente'; }).length; }catch(e){ return 0; } } return Object.keys(CACHE).length; };
   var _getOrig=window.__getMultaAcordo;
   window.__getMultaAcordo=function(a){
     if(demo()) return (typeof _getOrig==='function')?_getOrig(a):null;
@@ -54470,6 +54485,66 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   setTimeout(function(){ if(!BASE) window.__configFoto(); if(!CARREGADO && !demo()) carregarAcordos(); }, 3000);
   setInterval(function(){ if(!demo() && CARREGADO && document.visibilityState==='visible') carregarAcordos(); }, 30000);
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && !demo()) carregarAcordos(); });
+})();
+</script>
+
+<script>
+/* ═══ v6.299 — CONTAS FINANCEIRAS IGUAIS EM TODOS OS ECRÃS ═══════════════════
+   · __despesasAno(): despesas do ano lectivo em vista (as sem data contam).
+     Usada pelo Dashboard, Relatório Financeiro e __finTotais.
+   · __multaDe(p) passa a respeitar o acordo/perdão de multa pendente do aluno:
+     o valor acordado reparte-se pelos meses com multa (proporcionalmente; o
+     resto do arredondamento vai para o 1.º mês). Assim Relatório Financeiro,
+     Dashboard, devedores, mapa e dívida por turma dão o mesmo «Total a cobrar»
+     que o ecrã Dívidas. A multa sem acordo fica em __multaDeBruta. ═══════════ */
+(function(){
+  if(window.__contasUnicas299) return; window.__contasUnicas299=true;
+  function anoV(){ try{ return String(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear())); }catch(e){ return String(new Date().getFullYear()); } }
+  window.__despesasAno=function(){
+    var a=anoV(), D=[]; try{ D=Array.isArray(DESPESAS_REG)?DESPESAS_REG:[]; }catch(e){}
+    return D.filter(function(d){ var dt=String((d&&d.data)||''); return !/^\d{4}/.test(dt) || dt.slice(0,4)===a; });
+  };
+  window.__finTotais=function(){
+    var r=(typeof window.__receita==='function')?window.__receita():{total:0,aConfirmar:0};
+    var saidas=window.__despesasAno().reduce(function(s,d){ return s+(Number(d.valor)||0); },0);
+    var entradas=Number(r.total)||0;
+    return { entradas:entradas, entradasConf:entradas, entradasPorConf:Number(r.aConfirmar)||0, saidas:saidas, saldo:entradas-saidas };
+  };
+
+  /* ── multa com acordo ── */
+  var bruta=window.__multaDe;
+  window.__multaDeBruta=bruta;
+  var DONO=new WeakMap(), ULT=0;
+  function mapear(){
+    ULT=Date.now(); DONO=new WeakMap();
+    var L=[]; try{ L=(ALUNOS||[]).concat(window.ALUNOS_SAIDOS||[]); }catch(e){}
+    L.forEach(function(a){ (a.propinas||[]).forEach(function(p){ if(p&&typeof p==='object') DONO.set(p,a); }); });
+  }
+  function donoDe(p){
+    var a=DONO.get(p); if(a) return a;
+    if(Date.now()-ULT>1500){ mapear(); a=DONO.get(p); }
+    return a||null;
+  }
+  function repartir(a, ac){
+    var ps=a.propinas||[], idx=[], orig=[], tot=0;
+    ps.forEach(function(p,i){ var m=bruta(p)||0; if(m>0){ idx.push(i); orig.push(m); tot+=m; } });
+    var alvo=Math.max(0, Math.min(Math.round(Number(ac.valorAprovado)||0), tot)), out={}, soma=0;
+    idx.forEach(function(i,k){ var v=tot?Math.floor(orig[k]*alvo/tot):0; out[i]=v; soma+=v; });
+    if(idx.length) out[idx[0]]+=alvo-soma;
+    return out;
+  }
+  window.__multaDe=function(p){
+    var m=bruta(p)||0; if(!m) return 0;
+    try{
+      if(!(window.__acordosPendentes && window.__acordosPendentes()>0)) return m;
+      var a=donoDe(p); if(!a) return m;
+      var ac=window.__getMultaAcordo?window.__getMultaAcordo(a):null;
+      if(!ac||ac.estado!=='pendente') return m;
+      var i=(a.propinas||[]).indexOf(p); if(i<0) return m;
+      var r=repartir(a, ac); return (r[i]!=null)?r[i]:m;
+    }catch(e){ return m; }
+  };
+  window.__totalProp=function(p){ try{ return (p?(Number(p.v)||0):0)+window.__multaDe(p); }catch(e){ return (p&&p.v)||0; } };
 })();
 </script>
 
