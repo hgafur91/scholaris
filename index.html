@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.299</span>
+    <span class="logo-ver">v6.300</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -6994,7 +6994,7 @@ function renderBoletimLista(alunos, trim) {
         const f = calcFaltas(a.id);
         const _mg = (typeof calcMediaGeralAluno==='function') ? calcMediaGeralAluno(a.id) : null;  // v6.76: média real (cache BD)
         const med = _mg==null ? '—' : _mg.toFixed(1);
-        const aprovado = parseFloat(med) >= CONFIG.mediaAprovacao;
+        const aprovado = window.__aprovadoAluno ? window.__aprovadoAluno(a, trim, _mg)===true : parseFloat(med) >= CONFIG.mediaAprovacao;
         return `<div style="background:var(--card);border:1px solid ${aprovado?'rgba(34,197,94,.25)':'rgba(239,68,68,.2)'};border-radius:var(--rad);padding:14px;cursor:pointer" onclick="abrirBoletimAluno('${a._dbId||''}','${(a.nome||'Aluno').replace(/['\\]/g,'')}','${trim}')">
           <div style="font-size:13px;font-weight:700;margin-bottom:4px">${a.nome}</div>
           <div style="font-size:10px;color:var(--t2);margin-bottom:8px;font-family:var(--fm)">${a.num}</div>
@@ -8571,7 +8571,7 @@ gerarBoletimHTML = function(aid, trim) {
   }
 
   const mediaGeral = calcMediaGeralAluno(aid);
-  const aprovado = mediaGeral != null ? mediaGeral >= CONFIG.mediaAprovacao : null;
+  const aprovado = window.__aprovadoAluno ? window.__aprovadoAluno(a, trim, mediaGeral) : (mediaGeral != null ? mediaGeral >= CONFIG.mediaAprovacao : null);
   const descPct = DESCONTOS[aid] || 0;
   const fT1 = (a.faltas?.t1||[]).filter(f=>f.tipo==='F'&&!f.justif).length;
   const fT2 = (a.faltas?.t2||[]).filter(f=>f.tipo==='F'&&!f.justif).length;
@@ -16602,12 +16602,13 @@ function renderTurmaTabGraduacao(turmaId, alunos, canEdit) {
   const info    = infoClasse(classeN);
   const minAprov = (typeof CONFIG !== 'undefined' && CONFIG.mediaAprovacao) || 10;
   _gradSelIds = new Set();
-  alunos.forEach(a => { const m = calcMediaGeralAluno(a.id); if (m != null && m >= minAprov) _gradSelIds.add(a.id); });
+  alunos.forEach(a => { const m = calcMediaGeralAluno(a.id); const ok = window.__aprovadoAluno ? window.__aprovadoAluno(a,'final',m)===true : (m != null && m >= minAprov); if (ok) _gradSelIds.add(a.id); });
 
   const destinoTxt = prox ? (prox + 'ª Classe') : 'Conclusão do Ensino Secundário';
   let rows = alunos.map(a => {
     const med = calcMediaGeralAluno(a.id);
-    const apto = med != null && med >= minAprov;
+    const _sf = window.__situacaoAluno ? window.__situacaoAluno(a,'anual') : null;
+    const apto = window.__aprovadoAluno ? window.__aprovadoAluno(a,'final',med)===true : (med != null && med >= minAprov);
     const medTxt = med != null ? med.toFixed(1) : '—';
     const corMed = med == null ? 'var(--t3)' : (apto ? 'var(--g)' : 'var(--r)');
     return '<tr>' +
@@ -16615,7 +16616,7 @@ function renderTurmaTabGraduacao(turmaId, alunos, canEdit) {
       '<td>' + mkAv(a.nome, 28, ALUNOS.indexOf(a)) + '</td>' +
       '<td style="font-weight:600">' + a.nome + '</td>' +
       '<td style="text-align:center;font-weight:700;color:' + corMed + '">' + medTxt + '</td>' +
-      '<td style="text-align:center">' + (apto ? '<span class="badge" style="background:var(--g)18;color:var(--g)">Apto</span>' : '<span class="badge" style="background:var(--r)18;color:var(--r)">Não apto</span>') + '</td>' +
+      '<td style="text-align:center">' + (apto ? '<span class="badge" style="background:var(--g)18;color:var(--g)">Apto</span>' : '<span class="badge" style="background:var(--r)18;color:var(--r)">Não apto</span>') + ((_sf && _sf.estado!=='pendente' && (_sf.neg.length || !apto)) ? '<div style="font-size:10px;color:var(--t3);margin-top:2px">' + String(_sf.motivo).replace(/</g,'&lt;') + '</div>' : '') + '</td>' +
       '<td style="text-align:center"><button class="btn btn-g btn-sm" onclick="gerarBoletimAnual(' + a.id + ',\'' + turmaId + '\')"><i class="ti ti-file-text"></i> Boletim</button> ' +
         (apto ? '<button class="btn btn-p btn-sm" onclick="gerarCertificadoPassagem(' + a.id + ',\'' + turmaId + '\')"><i class="ti ti-certificate"></i> Certificado</button>' : '') + '</td>' +
     '</tr>';
@@ -16623,7 +16624,7 @@ function renderTurmaTabGraduacao(turmaId, alunos, canEdit) {
 
   return '<div class="card">' +
     '<div class="ch"><span class="ct">Graduação · ' + (turma ? (turma.classe + 'ª ' + (turma.letra || '')) : '') + '</span>' +
-      '<span style="font-size:13px;color:var(--t2)">' + info.nivel + ' · ' + info.ciclo + ' · Média mínima: <b>' + minAprov + '</b></span></div>' +
+      '<span style="font-size:13px;color:var(--t2)">' + info.nivel + ' · ' + info.ciclo + ' · ' + (window.__regraTexto ? window.__regraTexto() : ('Média mínima: <b>' + minAprov + '</b>')) + ((window.__podeEditarRegra && window.__podeEditarRegra()) ? ' <button class="btn btn-g btn-sm" style="margin-left:6px" onclick="window.__editarRegraTransicao()"><i class="ti ti-adjustments"></i> Regra de transição</button>' : '') + '</span></div>' +
     '<div style="padding:12px 16px;background:var(--bg2);border-radius:8px;margin:0 0 14px;font-size:13px;color:var(--t2)">' +
       '<i class="ti ti-arrow-big-up-lines"></i> Ao graduar, os alunos aptos passam para <b>' + destinoTxt + '</b> e ficam autorizados a matricular (a matrícula não é automática). O histórico é arquivado.</div>' +
     (alunos.length ? '<div class="tw"><table><thead><tr><th style="width:34px"></th><th></th><th>Nome</th><th style="text-align:center">Média Final</th><th style="text-align:center">Estado</th><th style="text-align:center">Documentos</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div style="padding:24px;text-align:center;color:var(--t2)">Sem alunos nesta turma.</div>') +
@@ -16730,6 +16731,7 @@ function gerarBoletimAnual(alunoId, turmaId) {
 }
 function gerarCertificadoPassagem(alunoId, turmaId) {
   const a = ALUNOS.find(x => x.id === alunoId); if (!a) return;
+  if (window.__aprovadoAluno && window.__aprovadoAluno(a,'final',calcMediaGeralAluno(alunoId))===false) { toast('Este aluno não transita pela regra da escola — o certificado de passagem não pode ser emitido.'); return; }
   const turma = TURMAS.find(t => t.id === turmaId);
   const classeN = parseInt(turma?.classe || 0);
   const prox = proximaClasse(classeN);
@@ -16771,7 +16773,7 @@ function renderPortalDesempenho(a) {
 
   const medFinal  = calcMediaGeralAluno(a.id);
   const faltas    = calcFaltas(a.id);
-  const aprovado  = medFinal!=null && medFinal>=cfg;
+  const aprovado  = window.__aprovadoAluno ? window.__aprovadoAluno(a,'final',medFinal)===true : (medFinal!=null && medFinal>=cfg);
 
   // Trajectory assessment
   const trend = medTrim[0]!=null && medTrim[1]!=null ? medTrim[1]-medTrim[0] : 0;
@@ -17274,7 +17276,7 @@ function exportarLivroPonto(turmaId) {
       <div><div class="sig-line">Director(a) da Escola</div></div>
     </div>
     <div class="stamp">Carimbo da Escola</div>
-    <div style="margin-top:10px;font-size:8px;color:#94a3b8;text-align:center">Scholaris · ${escola} · Turma ${turmaId} · Ano 2026 · ${dt_str}</div>
+    <div style="margin-top:10px;font-size:8px;color:#94a3b8;text-align:center">Scholaris · ${escola} · Turma ${turmaId} · Ano ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))} · ${dt_str}</div>
   </div></body></html>`;
 
   const w=window.open('','_blank','width=1200,height=850');
@@ -17348,7 +17350,7 @@ function exportarPautaOficial(turmaId, trimestre) {
       <span><b>Ciclo:</b> ${__escH(ciclo?.nome ||'—')}</span>
       <span><b>Curso:</b> ${__escH(turma.curso)}</span>
       <span><b>Regime:</b> ${turma.regime}</span>
-      <span><b>Ano Lectivo:</b> 2026</span>
+      <span><b>Ano Lectivo:</b> ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))}</span>
       <span><b>Data:</b> ${dt_str}</span>
     </div>
 
@@ -17372,7 +17374,7 @@ function exportarPautaOficial(turmaId, trimestre) {
           const mts = discs.map(d=>{
             if (tk) {
               const n = notasTk.find(x=>x.d===d);
-              return n ? {as1:n.as1,as2:n.as2,at:n.at,mt:calcMediaTrimestral(n)} : null;
+              return n ? {as1:n.as1,as2:n.as2,at:(n.at!=null?n.at:n.ap),mt:calcMediaTrimestral(n)} : null;
             } else {
               return {mt: calcNotaFinal ? calcNotaFinal(a.id,d) : null};
             }
@@ -17416,7 +17418,7 @@ function exportarPautaOficial(turmaId, trimestre) {
     </div>
 
     <div style="margin-top:10px;font-size:7px;color:#94a3b8;text-align:center">
-      Gerado pelo Scholaris · ${escola} · Turma ${turmaId} · ${trimLabel} · Ano 2026 · ${dt_str}
+      Gerado pelo Scholaris · ${escola} · Turma ${turmaId} · ${trimLabel} · Ano ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))} · ${dt_str}
     </div>
   </div>
 
@@ -17562,7 +17564,7 @@ function exportarMapaFrequencia(turmaId) {
     <div style="text-align:center;border-bottom:2px solid #0D1526;padding-bottom:10px;margin-bottom:12px">
       <div style="font-size:11px;font-weight:700">REPÚBLICA DE MOÇAMBIQUE — MINEDH</div>
       <div style="font-size:16px;font-weight:900;color:#0D1526;margin-top:4px">MAPA DE FREQUÊNCIA</div>
-      <div style="font-size:9px;color:#64748b">${escola} · Turma ${turmaId} — ${__escH(turma.classe)}ª ${__escH(turma.curso)} · Ano 2026 · ${dt_str}</div>
+      <div style="font-size:9px;color:#64748b">${escola} · Turma ${turmaId} — ${__escH(turma.classe)}ª ${__escH(turma.curso)} · Ano ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))} · ${dt_str}</div>
     </div>
     <table>
       <thead>
@@ -20534,7 +20536,7 @@ function emitirBoletimTrimestral(alunoId, trimestre) {
     ? Math.round(rows.filter(r=>r.mt!=null).reduce((s,r)=>s+r.mt,0)
         / rows.filter(r=>r.mt!=null).length * 10)/10
     : null;
-  const apv = mediaTrim!=null && mediaTrim>=(CONFIG.mediaAprovacao||10);
+  const apv = window.__aprovadoAluno ? window.__aprovadoAluno(a, trimestre, mediaTrim)===true : (mediaTrim!=null && mediaTrim>=(CONFIG.mediaAprovacao||10));
   const medFinal = calcMediaGeralAluno(alunoId);
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
@@ -20918,7 +20920,7 @@ function emitirBoletimCiclo(alunoId) {
 
   const f       = calcFaltas(alunoId);
   const medFinal= calcMediaGeralAluno(alunoId);
-  const apv     = medFinal!=null && medFinal>=(CONFIG.mediaAprovacao||10);
+  const apv     = window.__aprovadoAluno ? window.__aprovadoAluno(a,'final',medFinal)===true : (medFinal!=null && medFinal>=(CONFIG.mediaAprovacao||10));
 
   const discRows = allDiscs.map(disc => {
     const trims = trimestres.map(({tk}) => {
@@ -21331,7 +21333,7 @@ function emitirDeclaracaoAproveitamento(alunoId) {
   const d    = _docMeta(`DA-${a.num}-${new Date().getFullYear()}`);
   d.tipo     = 'Declaração de Aproveitamento';
   const med  = calcMediaGeralAluno(alunoId);
-  const apv  = med!=null && med>=(CONFIG.mediaAprovacao||10);
+  const apv  = window.__aprovadoAluno ? window.__aprovadoAluno(a,'final',med)===true : (med!=null && med>=(CONFIG.mediaAprovacao||10));
   const turma = a.turma ? TURMAS.find(t=>t.id===a.turma) : null;
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
@@ -34746,7 +34748,7 @@ window.__finV30=true;})();
   function letraTxt(t){ if(!t) return ''; return (t.letra||t.t||''); }
   function profNomeTurma(t){ try{ if(!t) return '—'; var P=(typeof PROFS!=='undefined'&&PROFS)?PROFS:[]; var p=P.find(function(x){return x.num===t.prof||x._dbId===t.profDbId||x.num===t.regente;}); return p?p.nome:(t.profNome||'—'); }catch(e){ return '—'; } }
   function alunosTurma(tid){ return ((typeof ALUNOS!=='undefined'&&ALUNOS)||[]).filter(function(a){return a.turma===tid;}); }
-  function discsTurma(alunos){ for(var i=0;i<alunos.length;i++){ var t1=alunos[i].notas&&alunos[i].notas.t1; if(t1&&t1.length) return t1.map(function(n){return n.d;}); } return []; }
+  function discsTurma(alunos){ var out=[]; alunos.forEach(function(a){ ['t1','t2','t3'].forEach(function(k){ ((a.notas&&a.notas[k])||[]).forEach(function(n){ if(n&&n.d&&out.indexOf(n.d)<0) out.push(n.d); }); }); }); return out; }   /* v6.300: todas as disciplinas da turma, não só as do 1.º aluno */
   function mtDisc(a, trim, disc){ try{ var arr=a.notas&&a.notas['t'+trim]; if(!arr) return null; var n=arr.find(function(x){return x.d===disc;}); if(!n) return null; return (typeof calcMediaTrimestral==='function')?calcMediaTrimestral(n):null; }catch(e){ return null; } }
   function mfDisc(a, disc){ var v=[1,2,3].map(function(t){return mtDisc(a,t,disc);}).filter(function(x){return x!=null;}); if(v.length<3) return null; return Math.round(v.reduce(function(s,x){return s+x;},0)/3*10)/10; }
   function globalTrim(a, trim, discs){ var v=discs.map(function(d){return mtDisc(a,trim,d);}).filter(function(x){return x!=null;}); if(!v.length) return null; return Math.round(v.reduce(function(s,x){return s+x;},0)/v.length*10)/10; }
@@ -34806,9 +34808,10 @@ window.__finV30=true;})();
       h+='<tr><td style="border:1px solid #94a3b8;padding:3px;text-align:center">'+(i+1)+'</td><td style="border:1px solid #94a3b8;padding:3px">'+(a.nome||'')+'</td>';
       discs.forEach(function(d){ var v1=mtDisc(a,1,d),v2=mtDisc(a,2,d),v3=mtDisc(a,3,d),mf=mfDisc(a,d);
         h+='<td style="border:1px solid #94a3b8;padding:3px;text-align:center">'+nf(v1)+'</td><td style="border:1px solid #94a3b8;padding:3px;text-align:center">'+nf(v2)+'</td><td style="border:1px solid #94a3b8;padding:3px;text-align:center">'+nf(v3)+'</td><td style="border:1px solid #94a3b8;padding:3px;text-align:center;font-weight:800;color:'+corNota(mf)+'">'+nf(mf)+'</td>'; });
-      var g=globalAnual(a,discs); var res=(g==null)?'—':(g>=mediaAprov()?'Progride':'Não progride');
+      var g=globalAnual(a,discs); var _sf=window.__situacaoAluno?window.__situacaoAluno(a,'anual',discs,{estrito:true}):null;
+      var res=_sf?(_sf.estado==='transita'?'Transita':_sf.estado==='nao_transita'?'Não transita':'—'):((g==null)?'—':(g>=mediaAprov()?'Progride':'Não progride'));
       h+='<td style="border:1px solid #94a3b8;padding:3px;text-align:center">'+comp(a,3)+'</td><td style="border:1px solid #94a3b8;padding:3px;text-align:center;font-weight:800;color:'+corNota(g)+'">'+nf(g)+'</td>'
-        +'<td style="border:1px solid #94a3b8;padding:3px;text-align:center;font-weight:700;color:'+(g!=null&&g>=mediaAprov()?'#166534':'#991b1b')+'">'+res+'</td></tr>';
+        +'<td style="border:1px solid #94a3b8;padding:3px;text-align:center;font-weight:700;color:'+(res==='Transita'||res==='Progride'?'#166534':res==='—'?'#64748b':'#991b1b')+'"'+(_sf&&_sf.motivo?' title="'+String(_sf.motivo).replace(/"/g,'')+'"':'')+'>'+res+'</td></tr>';
     });
     h+='</tbody></table>';
     return h;
@@ -34820,7 +34823,7 @@ window.__finV30=true;})();
     if(!discs.length) return '<div style="padding:30px;text-align:center;color:#64748b">Esta turma ainda não tem disciplinas/notas lançadas.</div>';
     var head=cabecalho(t, modo);
     var tbl=(modo==='anual')?tabelaAnual(t,alunos,discs):tabelaTrim(t,alunos,discs,parseInt(modo,10));
-    return head+tbl+'<div style="font-size:10px;color:#64748b;margin-top:8px">Comp: MB=Muito Bom · B=Bom · S=Suficiente · NS=Não Satisfatório. Média de aprovação: '+mediaAprov()+'. Média do trimestre = AS1+AS2+AS3+AT (25% cada).</div>';
+    return head+tbl+'<div style="font-size:10px;color:#64748b;margin-top:8px">Comp: MB=Muito Bom · B=Bom · S=Suficiente · NS=Não Satisfatório. Média de aprovação: '+mediaAprov()+'. Média do trimestre = (AS1 + AS2 + AP) ÷ 3.'+(window.__regraTexto?' '+window.__regraTexto():'')+'</div>';
   }
 
   // ---- Exportar PDF (janela de impressao) ----
@@ -34843,7 +34846,7 @@ window.__finV30=true;})();
     lines.push(MODO_LBL[modo]||'');
     if(modo==='anual'){
       var h1=['Nº','Nome']; discs.forEach(function(d){ h1.push(d+' 1ºT',d+' 2ºT',d+' 3ºT',d+' MF'); }); h1.push('Comp','M.Global','Resultado'); lines.push(h1.join(sep));
-      alunos.forEach(function(a,i){ var row=[(i+1),a.nome]; discs.forEach(function(d){ row.push(nf(mtDisc(a,1,d)),nf(mtDisc(a,2,d)),nf(mtDisc(a,3,d)),nf(mfDisc(a,d))); }); var g=globalAnual(a,discs); row.push(comp(a,3),nf(g),(g==null?'—':(g>=mediaAprov()?'Progride':'Não progride'))); lines.push(row.join(sep)); });
+      alunos.forEach(function(a,i){ var row=[(i+1),a.nome]; discs.forEach(function(d){ row.push(nf(mtDisc(a,1,d)),nf(mtDisc(a,2,d)),nf(mtDisc(a,3,d)),nf(mfDisc(a,d))); }); var g=globalAnual(a,discs); var _sf=window.__situacaoAluno?window.__situacaoAluno(a,'anual',discs,{estrito:true}):null; row.push(comp(a,3),nf(g),(_sf?(_sf.estado==='transita'?'Transita':_sf.estado==='nao_transita'?'Não transita':'—'):(g==null?'—':(g>=mediaAprov()?'Progride':'Não progride')))); lines.push(row.join(sep)); });
     } else {
       var tr=parseInt(modo,10); var hh=['Nº','Nome'].concat(discs).concat(['Comp','M.Global']); lines.push(hh.join(sep));
       alunos.forEach(function(a,i){ var row=[(i+1),a.nome]; discs.forEach(function(d){ row.push(nf(mtDisc(a,tr,d))); }); row.push(comp(a,tr),nf(globalTrim(a,tr,discs))); lines.push(row.join(sep)); });
@@ -36826,7 +36829,7 @@ window.__finV30=true;})();
       +'<div class="cab"><div class="rep">República de Moçambique — Ministério da Educação e Desenvolvimento Humano</div>'
       +'<h2>'+escolaNome+'</h2>'
       +'<h3>Pauta Trimestral de Aproveitamento</h3></div>'
-      +'<div class="meta"><span><b>Turma:</b> '+turmaNome+'</span><span><b>'+trimTxt+'</b></span><span><b>Ano Lectivo:</b> 2026</span><span><b>Data:</b> '+hoje+'</span></div>'
+      +'<div class="meta"><span><b>Turma:</b> '+turmaNome+'</span><span><b>'+trimTxt+'</b></span><span><b>Ano Lectivo:</b> ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))}</span><span><b>Data:</b> '+hoje+'</span></div>'
       +'<table><thead><tr><th>Nº</th><th>Nome do Aluno</th>'+ths+'<th class="mg">Média</th></tr></thead>'
       +'<tbody>'+linhas+'</tbody></table>'
       +'<div class="ass"><div>O Director de Turma</div><div>O Director Pedagógico</div><div>Data ___/___/______</div></div>'
@@ -37121,7 +37124,7 @@ window.__finV30=true;})();
       +'@media print{body{background:#fff;padding:0}.no-print{display:none!important}.page{box-shadow:none;padding:8mm}@page{size:A4 landscape;margin:0}}'
       +'</style></head><body><div class="no-print"><button onclick="window.print()">Imprimir / Guardar PDF</button><button onclick="window.close()">Fechar</button></div>'
       +'<div class="page"><div class="hd"><div class="rep">REPÚBLICA DE MOÇAMBIQUE</div><div class="min">MINISTÉRIO DA EDUCAÇÃO E DESENVOLVIMENTO HUMANO — MINEDH</div><div class="dt">'+titulo+'</div></div>'
-      +'<div class="meta"><span><b>Escola:</b> Colégio iQRA</span><span><b>Turma:</b> '+esc(nome)+'</span><span><b>Ano Lectivo:</b> 2026</span><span><b>Data:</b> '+hoje+'</span></div>'
+      +'<div class="meta"><span><b>Escola:</b> Colégio iQRA</span><span><b>Turma:</b> '+esc(nome)+'</span><span><b>Ano Lectivo:</b> ${(window.__anoVista?window.__anoVista():(CONFIG.anoLectivo||new Date().getFullYear()))}</span><span><b>Data:</b> '+hoje+'</span></div>'
       +'<table><thead><tr><th>Nº</th><th>Nome do Aluno</th>'+ths+'</tr></thead><tbody>'+linhas+'</tbody></table>'
       +'<div class="sig"><div class="l">O Director de Turma</div><div class="l">O Director Pedagógico</div><div class="l">Data ___/___/______</div></div></div></body></html>';
     var w=window.open('','_blank'); if(!w){ toast('Permite pop-ups para exportar.'); return; }
@@ -37547,6 +37550,7 @@ window.__finV30=true;})();
         }).join('');
         mediaGeral=finais.length?(finais.reduce(function(s,x){return s+x;},0)/finais.length):null;
         situacao = mediaGeral==null?'—':(mediaGeral>=minAprov?'TRANSITA':'NÃO TRANSITA');
+        if(window.__decidirTransicao){ var _mpA={}; discs.forEach(function(d){ var vs=[byd[d][1],byd[d][2],byd[d][3]].filter(function(x){return x!=null;}); _mpA[d]=vs.length?vs.reduce(function(s,x){return s+x;},0)/vs.length:null; }); var _rA=window.__decidirTransicao(_mpA); situacao=_rA.estado==='pendente'?'—':(_rA.estado==='transita'?'TRANSITA':'NÃO TRANSITA'); }
         var cabA='<tr><th style="text-align:left">Disciplina</th><th>1ºT</th><th>2ºT</th><th>3ºT</th><th>Final</th><th>Situação</th></tr>';
         var footA='<tr style="font-weight:800;background:#f8fafc"><td>MÉDIA GERAL</td><td colspan="3"></td><td style="text-align:center;color:'+corNota(mediaGeral)+'">'+(mediaGeral==null?'—':mediaGeral.toFixed(1))+'</td><td style="text-align:center;color:'+(situacao==='TRANSITA'?'#16a34a':'#dc2626')+'">'+situacao+'</td></tr>';
         htmlBody='<table style="width:100%;border-collapse:collapse;font-size:12px"><thead>'+cabA+'</thead><tbody>'+linhasHTML+footA+'</tbody></table>';
@@ -37564,6 +37568,7 @@ window.__finV30=true;})();
         }).join('');
         mediaGeral=cont?somaMT/cont:null;
         situacao = mediaGeral==null?'—':(mediaGeral>=minAprov?'Aprovado':'Reprovado');
+        if(window.__decidirTransicao){ var _mpT={}; discs.forEach(function(d){ var v=(byd[d]||{})[periodo]; if(v==null) v=(byd[d]||{})[parseInt(periodo,10)]; if(v!=null) _mpT[d]=v; }); var _rT=window.__decidirTransicao(_mpT); if(_rT.estado!=='pendente') situacao=(_rT.estado==='transita'?'Aprovado':'Reprovado'); }
         var cabT='<tr><th style="text-align:left">Disciplina</th><th>AS1</th><th>AS2</th><th>M</th><th>AP</th><th>M(T)</th></tr>';
         var footT='<tr style="font-weight:800;background:#f8fafc"><td colspan="5">MÉDIA DO TRIMESTRE</td><td style="text-align:center;color:'+corNota(mediaGeral)+'">'+(mediaGeral==null?'—':mediaGeral.toFixed(1))+'</td></tr>';
         htmlBody='<table style="width:100%;border-collapse:collapse;font-size:12px"><thead>'+cabT+'</thead><tbody>'+linhasHTML+footT+'</tbody></table>';
@@ -53728,7 +53733,9 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   function carregarFaltas(forcar){
     if(fPedido && !forcar) return; fPedido=true; FALTAS=null;
     var sb=window._supabase, eid=window._escolaId;
-    if(!sb||!eid||eid==='escola_demo'){ FALTAS=[]; return; }
+    if(!sb||!eid||eid==='escola_demo'){   /* v6.300: na demonstração, as faltas que estão em memória */
+      FALTAS=[]; try{ (ALUNOS||[]).forEach(function(a){ var F=a.faltas||{}; Object.keys(F).forEach(function(k){ var tr=parseInt(String(k).replace(/\D/g,''),10)||1; (F[k]||[]).forEach(function(x){ if(!x) return; FALTAS.push({aluno_id:a._dbId||a.id, tipo:x.tipo||'F', justif:!!x.justif, trimestre:tr, turma:a.turma, disciplina:x.d||x.disc||x.disciplina||'', data:x.data||x.dt||null}); }); }); }); }catch(e){}
+      return; }
     var q=function(){ return sb.from('faltas').select('aluno_id,tipo,justif,trimestre,turma,disciplina,data').eq('escola_id',eid).not('aluno_id','is',null); };
     var p=(typeof window.__selectTudo==='function')? window.__selectTudo(q) : q().limit(20000);
     Promise.resolve(p).then(function(r){ FALTAS=(r&&r.data)||[]; if(visivel()) render(); }, function(){ FALTAS=[]; if(visivel()) render(); });
@@ -54545,6 +54552,143 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     }catch(e){ return m; }
   };
   window.__totalProp=function(p){ try{ return (p?(Number(p.v)||0):0)+window.__multaDe(p); }catch(e){ return (p&&p.v)||0; } };
+})();
+</script>
+
+<script>
+/* ═══ v6.300 — REGRA DE TRANSIÇÃO ÚNICA ═══════════════════════════════════
+   Uma só regra decide «transita / não transita» (pauta final, passagem de
+   classe, certificado, boletins, declaração de aproveitamento, portal).
+   Configurável pela direcção (CONFIG.regraTransicao):
+     · maxNeg   — número máximo de disciplinas negativas (padrão 2)
+     · nucleares — disciplinas nucleares (padrão «Português, Matemática»)
+     · modoNuc  — 'juntas'  (não podem ser negativas ao mesmo tempo; padrão)
+                  'nenhuma' (nenhuma nuclear pode ser negativa)
+                  'livre'   (contam como as outras)
+   Negativa = média final da disciplina < média de aprovação (CONFIG).
+   O comportamento da pauta (MB/B/S/NS) passa a gravar-se na tabela
+   pauta_comportamento. ═════════════════════════════════════════════════ */
+(function(){
+  if(window.__regraTransicao300) return; window.__regraTransicao300=true;
+  function papel(){ try{ return curRole; }catch(e){ return ''; } }
+  function t(m){ try{ toast(m); }catch(e){} }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function min(){ try{ return Number(CONFIG.mediaAprovacao)||10; }catch(e){ return 10; } }
+  function cfg(){
+    var r={}; try{ r=(CONFIG&&CONFIG.regraTransicao)||{}; }catch(e){}
+    var mx=parseInt(r.maxNeg,10);
+    return { maxNeg:(isNaN(mx)?2:Math.max(0,mx)), nucleares:(r.nucleares!=null?String(r.nucleares):'Português, Matemática'), modoNuc:(['juntas','nenhuma','livre'].indexOf(r.modoNuc)>=0?r.modoNuc:'juntas') };
+  }
+  function norm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(); }
+  function nucList(){ return cfg().nucleares.split(/[,;]/).map(norm).filter(Boolean); }
+  function eNuclear(d){ var n=norm(d); return nucList().some(function(k){ return n===k || n.indexOf(k)>=0 || (k.length>=5 && n.indexOf(k.slice(0,5))>=0); }); }
+  function nucNomes(){ return cfg().nucleares.split(/[,;]/).map(function(s){ return s.trim(); }).filter(Boolean); }
+
+  window.__regraTexto=function(){
+    var c=cfg(), n=nucNomes(), s='Transita com até '+c.maxNeg+' negativa'+(c.maxNeg===1?'':'s');
+    if(c.modoNuc==='juntas' && n.length>=2) s+=', desde que não sejam '+n.join(' e ')+' ao mesmo tempo';
+    else if(c.modoNuc==='nenhuma' && n.length) s+=', sem negativa em '+n.join(' nem ');
+    return s+' (positiva ≥ '+min()+').';
+  };
+  window.__podeEditarRegra=function(){ return ['gestor','director','dir-pedagogico'].indexOf(papel())>=0; };
+
+  /* decide a partir de { disciplina: nota | null } */
+  window.__decidirTransicao=function(map, opts){
+    var c=cfg(), m=min(), falta=[], neg=[], soma=0, n=0;
+    Object.keys(map||{}).forEach(function(d){ var v=map[d]; if(v==null||v===''||isNaN(Number(v))){ falta.push(d); return; } v=Number(v); soma+=v; n++; if(v<m) neg.push(d); });
+    var media=n?Math.round(soma/n*10)/10:null;
+    if(!n) return { estado:'pendente', neg:[], falta:falta, media:null, motivo:'Sem notas' };
+    if(falta.length && opts && opts.estrito) return { estado:'pendente', neg:neg, falta:falta, media:media, motivo:'Faltam notas: '+falta.join(', ') };
+    var nucNeg=neg.filter(eNuclear), ok=neg.length<=c.maxNeg, motivo='';
+    if(!ok) motivo=neg.length+' negativas (máximo '+c.maxNeg+'): '+neg.join(', ');
+    else if(c.modoNuc==='nenhuma' && nucNeg.length){ ok=false; motivo='Negativa em '+nucNeg.join(' e '); }
+    else if(c.modoNuc==='juntas' && nucNomes().length>=2 && nucNeg.length>=2){ ok=false; motivo='Negativa ao mesmo tempo em '+nucNeg.join(' e '); }
+    if(ok) motivo=neg.length?('Transita com '+neg.length+' negativa'+(neg.length>1?'s':'')+': '+neg.join(', ')):'Sem negativas';
+    return { estado:ok?'transita':'nao_transita', neg:neg, falta:falta, media:media, motivo:motivo };
+  };
+
+  function mt(n){ try{ return (n&&typeof calcMediaTrimestral==='function')?calcMediaTrimestral(n):null; }catch(e){ return null; } }
+  function discsAluno(a){ var out=[]; ['t1','t2','t3'].forEach(function(k){ ((a&&a.notas&&a.notas[k])||[]).forEach(function(n){ if(n&&n.d&&out.indexOf(n.d)<0) out.push(n.d); }); }); return out; }
+  function notaTrim(a,tr,d){ var arr=(a.notas&&a.notas['t'+tr])||[]; var n=arr.find(function(x){ return x&&x.d===d; }); return mt(n); }
+  /* periodo: 1|2|3 (trimestre) ou 'anual'/'final' */
+  window.__situacaoAluno=function(a, periodo, discs, opts){
+    if(!a) return { estado:'pendente', neg:[], falta:[], media:null, motivo:'Sem aluno' };
+    var ds=(discs&&discs.length)?discs:discsAluno(a), map={}, estrito=!!(opts&&opts.estrito);
+    var tr=parseInt(periodo,10);
+    ds.forEach(function(d){
+      if(tr>=1&&tr<=3){ map[d]=notaTrim(a,tr,d); return; }
+      var vs=[1,2,3].map(function(k){ return notaTrim(a,k,d); });
+      var ok=vs.filter(function(x){ return x!=null; });
+      map[d]=(estrito && ok.length<3)?null:(ok.length?Math.round(ok.reduce(function(s,x){ return s+x; },0)/ok.length*10)/10:null);
+    });
+    return window.__decidirTransicao(map, opts);
+  };
+  /* true / false; null se não houver notas (usa a média dada, se houver) */
+  window.__aprovadoAluno=function(a, periodo, mediaFallback){
+    var p=(periodo==='final'||periodo==='anual'||periodo==null)?'anual':periodo;
+    var s=window.__situacaoAluno(a, p);
+    if(s.estado==='pendente'){ return (mediaFallback!=null&&!isNaN(Number(mediaFallback)))?(Number(mediaFallback)>=min()):null; }
+    return s.estado==='transita';
+  };
+
+  /* ── editar a regra ── */
+  window.__editarRegraTransicao=function(){
+    if(!window.__podeEditarRegra()){ t('Só a direcção pode mudar a regra de transição'); return; }
+    var c=cfg(), ex=document.getElementById('m-regra-trans'); if(ex) ex.remove();
+    var m=document.createElement('div'); m.id='m-regra-trans'; m.className='modal-ov'; m.style.display='flex';
+    m.innerHTML='<div class="modal" style="max-width:520px"><div class="mhd"><span class="mt"><i class="ti ti-adjustments"></i> Regra de transição</span><button class="mclose" onclick="document.getElementById(\'m-regra-trans\').remove()"><i class="ti ti-x"></i></button></div>'
+      +'<div class="mbod">'
+      +'<div class="ib-box ib-blue" style="margin-bottom:12px;font-size:12px"><div>Usada na pauta final, na passagem de classe, no certificado e nos boletins. Negativa = média final da disciplina abaixo de <b>'+min()+'</b> (média de aprovação nas Configurações).</div></div>'
+      +'<div class="fgr full"><label class="fl">Número máximo de negativas para transitar</label><input class="ffi" type="number" id="rt-max" min="0" max="20" value="'+c.maxNeg+'"></div>'
+      +'<div class="fgr full"><label class="fl">Disciplinas nucleares (separadas por vírgulas)</label><input class="ffi" id="rt-nuc" maxlength="200" value="'+esc(c.nucleares)+'"></div>'
+      +'<div class="fgr full"><label class="fl">Nas disciplinas nucleares</label><select class="ffi" id="rt-modo">'
+        +'<option value="juntas"'+(c.modoNuc==='juntas'?' selected':'')+'>Não podem ser negativas ao mesmo tempo</option>'
+        +'<option value="nenhuma"'+(c.modoNuc==='nenhuma'?' selected':'')+'>Nenhuma pode ser negativa</option>'
+        +'<option value="livre"'+(c.modoNuc==='livre'?' selected':'')+'>Contam como as outras</option></select></div>'
+      +'</div><div class="mft"><button class="btn btn-g" onclick="document.getElementById(\'m-regra-trans\').remove()">Cancelar</button><button class="btn btn-p" onclick="window.__guardarRegraTransicao()"><i class="ti ti-check"></i> Guardar</button></div></div>';
+    document.body.appendChild(m);
+  };
+  window.__guardarRegraTransicao=function(){
+    if(!window.__podeEditarRegra()){ t('Sem permissão'); return; }
+    var mx=parseInt((document.getElementById('rt-max')||{}).value,10); if(isNaN(mx)||mx<0||mx>20){ t('Indique um número de 0 a 20'); return; }
+    var nuc=String((document.getElementById('rt-nuc')||{}).value||'').slice(0,200).trim();
+    var modo=(document.getElementById('rt-modo')||{}).value||'juntas';
+    try{ CONFIG.regraTransicao={ maxNeg:mx, nucleares:nuc, modoNuc:modo }; }catch(e){}
+    try{ if(typeof window.__persistConfigSilent==='function') window.__persistConfigSilent(); }catch(e){}
+    try{ if(typeof logAudit==='function') logAudit('REGRA_TRANSICAO', 'Regra de transição alterada', window.__regraTexto()); }catch(e){}
+    var el=document.getElementById('m-regra-trans'); if(el) el.remove();
+    t('Regra guardada: '+window.__regraTexto()+' Reabra a turma para ver a lista actualizada.');
+  };
+
+  /* ── comportamento da pauta gravado na base ── */
+  function demo(){ return !window._supabase || !window._escolaId || window._escolaId==='escola_demo'; }
+  function anoV(){ try{ return parseInt(window.__anoVista?window.__anoVista():CONFIG.anoLectivo,10)||new Date().getFullYear(); }catch(e){ return new Date().getFullYear(); } }
+  async function carregarComp(){
+    if(demo()) return;
+    try{
+      var r=await window._supabase.from('pauta_comportamento').select('aluno_id,trimestre,valor').eq('escola_id',window._escolaId).eq('ano',anoV()).limit(20000);
+      if(r.error){ console.warn('[comportamento]', r.error.message); return; }
+      var by={}; (ALUNOS||[]).forEach(function(a){ if(a._dbId) by[a._dbId]=a; });
+      (r.data||[]).forEach(function(x){ var a=by[x.aluno_id]; if(!a) return; a.comp=a.comp||{}; a.comp['t'+x.trimestre]=x.valor||''; });
+    }catch(e){ console.warn('[comportamento]', e); }
+  }
+  var _set=window.__pautaSetComp;
+  window.__pautaSetComp=function(aid, trim, val){
+    if(typeof _set==='function') _set.apply(this, arguments);
+    if(demo()) return;
+    var a=(ALUNOS||[]).find(function(x){ return x.id===aid; }); var tr=parseInt(trim,10);
+    var v=String(val||'').toUpperCase(); if(['','MB','B','S','NS'].indexOf(v)<0){ t('Comportamento: use MB, B, S ou NS'); return; }
+    if(!a||!a._dbId||!(tr>=1&&tr<=3)) return;
+    var nome=''; try{ nome=(curUser&&curUser.nome)||''; }catch(e){}
+    window._supabase.from('pauta_comportamento').upsert({ escola_id:window._escolaId, aluno_id:a._dbId, ano:anoV(), trimestre:tr, valor:v, actualizado_por:nome, actualizado_em:new Date().toISOString() }, { onConflict:'aluno_id,ano,trimestre' })
+      .then(function(r){ if(r.error){ console.warn('[comportamento]', r.error.message); t('O comportamento não ficou gravado: '+r.error.message); } });
+  };
+  (function embrulhar(){
+    var base=window.loadDadosEscola; if(typeof base!=='function' || base.__comp300) return;
+    var novo=async function(){ var r=await base.apply(this, arguments); await carregarComp(); return r; };
+    novo.__comp300=true; window.loadDadosEscola=novo; try{ loadDadosEscola=novo; }catch(e){}
+  })();
+  setTimeout(function(){ carregarComp(); }, 4000);
 })();
 </script>
 
