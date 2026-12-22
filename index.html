@@ -817,7 +817,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.301</span>
+    <span class="logo-ver">v6.302</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -41224,7 +41224,7 @@ window.trimestreActual = function(d){
   function mesFechado(m){ try{ return (typeof window.__mesFechado==='function')?!!window.__mesFechado(m):false; }catch(e){ return false; } }
   function nOcorrenciasAbertas(){ try{ return cont(typeof OCORRENCIAS_DISC!=='undefined'?OCORRENCIAS_DISC:[], function(o){ return o && (o.estado?o.estado!=='resolvida':o.fase!=='resolvido'); }); }catch(e){ return 0; } }
   function nRiscoSusp(){ try{ return cont(typeof ALUNOS!=='undefined'?ALUNOS:[], function(a){ return window.__emRiscoSuspensao?window.__emRiscoSuspensao(a):false; }); }catch(e){ return 0; } }
-  function nAcordosPend(){ try{ var o=(typeof CONFIG!=='undefined'&&CONFIG.multaAcordos)?CONFIG.multaAcordos:{}; return Object.keys(o).filter(function(k){return o[k]&&o[k].estado==='pendente';}).length; }catch(e){ return 0; } }
+  function nAcordosPend(){ try{ if(typeof window.__acordosPendentes==='function') return window.__acordosPendentes(); var o=(typeof CONFIG!=='undefined'&&CONFIG.multaAcordos)?CONFIG.multaAcordos:{}; return Object.keys(o).filter(function(k){return o[k]&&o[k].estado==='pendente';}).length; }catch(e){ return 0; } }
   function nPagPorConfirmar(){ try{ return cont(typeof PAGAMENTOS!=='undefined'?PAGAMENTOS:[], function(p){ return p && p.estado==='por_confirmar'; }); }catch(e){ return 0; } }
 
   // ── Motor: tarefas para o curRole ───────────────────────────────
@@ -51292,7 +51292,9 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     {id:'bolsas',    ic:'ti-discount-2',     t:'Bolsas e isenções',  d:'Bolseiros, isenções e descontos, e quanto custam à escola'},
     {id:'renovacoes',ic:'ti-refresh',        t:'Renovações e inscrições', d:'Quem renovou, quem falta, novos alunos e a taxa paga ou não'},
     {id:'facturas',  ic:'ti-file-invoice',   t:'Facturas',           d:'Facturas emitidas, liquidadas e por liquidar'},
-    {id:'despesas',  ic:'ti-receipt-2',      t:'Lista de despesas',  d:'Todas as despesas de um período, com categoria e referência'}   /* v6.294 */
+    {id:'despesas',  ic:'ti-receipt-2',      t:'Lista de despesas',  d:'Todas as despesas de um período, com categoria e referência'},   /* v6.294 */
+    {id:'multas',    ic:'ti-discount-check', t:'Multas perdoadas e acordadas', d:'Quanto se perdoou, a quem, por quem e porquê'},   /* v6.302 */
+    {id:'familias',  ic:'ti-users-group',    t:'Extracto por encarregado', d:'A conta de cada família, com os irmãos juntos: pago, em dívida e multas'}
   ];
   var S={ rep:'devedores', f:{} };
   try{ var _ult=localStorage.getItem('scholaris-relx-rep'); if(_ult && REPS.some(function(r){ return r.id===_ult; })) S.rep=_ult; }catch(e){}
@@ -51510,7 +51512,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(CACHE[chave]!==undefined || PEDIDO[chave]) return;
     PEDIDO[chave]=true;
     var sb=window._supabase, eid=window._escolaId;
-    if(!sb||!eid||eid==='escola_demo'){ CACHE[chave]=null; return; }
+    if(!sb||!eid||eid==='escola_demo'){ CACHE[chave]=null; PEDIDO[chave]=false; return; }   /* v6.302: sem isto, reabrir o relatório ficava em «A carregar» */
     Promise.resolve().then(function(){ return fn(sb,eid); }).then(function(v){ CACHE[chave]=v; }, function(e){
       console.warn('[relatórios] '+chave+':', e&&e.message); CACHE[chave]={erro:(e&&e.message)||String(e)};
     }).then(function(){ PEDIDO[chave]=false; if(visivel()) render(); });
@@ -51727,8 +51729,127 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     };
   }
 
+  /* ════ v6.302 — Multas perdoadas e acordadas (tabela multa_acordos) ════ */
+  var ESTM={pendente:'Por aplicar',liquidado:'Aplicada',anulado:'Anulada'};
+  function diaLocal(ts){ if(!ts) return ''; var d=new Date(ts); if(isNaN(d.getTime())) return String(ts).slice(0,10); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function todosAlunos(){ var s=[]; try{ s=Array.isArray(window.ALUNOS_SAIDOS)?window.ALUNOS_SAIDOS:[]; }catch(e){} return alunos().concat(s); }
+  function multasDemo(){
+    var o={}; try{ o=CONFIG.multaAcordos||{}; }catch(e){}
+    return Object.keys(o).map(function(k){ var x=o[k]||{};
+      return { _chave:k, valor_original:x.valorOriginal, valor_aprovado:x.valorAprovado, motivo:x.motivo, estado:x.estado, por:x.por, em:x.em, liquidado_por:x.liquidadoPor, liquidado_em:x.liquidadoEm }; });
+  }
+  function tabMultas(f){
+    var de=f.de||(ano()+'-01-01'), ate=f.ate||hojeISO(), titulo='Multas perdoadas e acordadas — '+dmy(de)+' a '+dmy(ate);
+    var cab=['Data','Nº','Aluno','Turma','Multa original (MT)','Valor a pagar (MT)','Perdoado (MT)','Tipo','Motivo','Autorizado por','Estado','Aplicada em'];
+    carregar('multas', function(sb,eid){
+      return sb.from('multa_acordos').select('id,aluno_id,valor_original,valor_aprovado,motivo,estado,por,em,liquidado_por,liquidado_em,anulado_por,anulado_em,alunos(numero_aluno,nome_completo)').eq('escola_id',eid)
+        .then(function(r){ if(r.error) throw new Error(r.error.message); return r.data||[]; });
+    });
+    if(CACHE.multas===undefined) return aCarregar(titulo,cab);
+    if(CACHE.multas && CACHE.multas.erro) return semBase(titulo,cab,'Não foi possível ler os acordos de multa: '+CACHE.multas.erro);
+    var porId={}; todosAlunos().forEach(function(a){ if(a._dbId) porId[a._dbId]=a; if(a.num) porId[a.num]=a; if(CACHE.multas===null) porId[a.id]=a; });
+    var L=(CACHE.multas===null?multasDemo():CACHE.multas).map(function(x){
+      var a=porId[x._chave||x.aluno_id]||{}, o=Number(x.valor_original)||0, v=Number(x.valor_aprovado)||0;
+      return { dia:diaLocal(x.em), num:a.num||(x.alunos&&x.alunos.numero_aluno)||'—', nome:a.nome||(x.alunos&&x.alunos.nome_completo)||'—', turma:a.turma||'—',
+        o:o, v:v, p:Math.max(0,o-v), tipo:v<=0?'Perdão total':'Acordo', motivo:x.motivo||'—', por:x.por||'—', est:ESTM[x.estado]||x.estado||'—', apl:x.liquidado_em?dmy(diaLocal(x.liquidado_em)):'—' };
+    }).filter(function(r){ return r.dia>=de && r.dia<=ate && (!f.turma||r.turma===f.turma) && (!f.estm||r.est===f.estm) && (!f.autor||r.por===f.autor); })
+      .sort(function(a,b){ return a.dia.localeCompare(b.dia) || a.nome.localeCompare(b.nome,'pt'); });
+    var V=L.filter(function(r){ return r.est!==ESTM.anulado; }), tot={o:0,v:0,p:0,pa:0,pp:0}, porQ={};
+    V.forEach(function(r){ tot.o+=r.o; tot.v+=r.v; tot.p+=r.p; if(r.est===ESTM.liquidado) tot.pa+=r.p; else tot.pp+=r.p; porQ[r.por]=(porQ[r.por]||0)+r.p; });
+    return {
+      titulo:titulo, cab:cab, num:[4,5,6],
+      cores:{10:{'Aplicada':'ok','Por aplicar':'am','Anulada':'fu'}},
+      linhas:L.map(function(r){ return [dmy(r.dia),r.num,r.nome,r.turma,r.o,r.v,r.p,r.tipo,r.motivo,r.por,r.est,r.apl]; }),
+      totais:['','','TOTAL ('+V.length+(V.length<L.length?', sem anuladas':'')+')','',tot.o,tot.v,tot.p,'','','','',''],
+      resumo:[['Perdões totais',V.filter(function(r){ return r.v<=0; }).length],['Acordos (parte da multa)',V.filter(function(r){ return r.v>0; }).length],['Total perdoado',n2(tot.p)+' MT'],['Já aplicado em pagamentos',n2(tot.pa)+' MT'],['Por aplicar',n2(tot.pp)+' MT']]
+        .concat(Object.keys(porQ).sort(function(a,b){ return porQ[b]-porQ[a]; }).map(function(k){ return ['Perdoado por '+k, n2(porQ[k])+' MT']; })),
+      nota:'Perdoado = multa original menos o valor que ficou a pagar. «Por aplicar»: a direcção já decidiu, mas o aluno ainda não pagou. As anuladas aparecem na lista e não entram no total.'
+    };
+  }
+
+  /* ════ v6.302 — Extracto por encarregado (irmãos juntos) ════
+     Dois alunos são da mesma família se têm a mesma ficha de encarregado ou o
+     mesmo telemóvel do encarregado. Sem nenhum dos dois, o aluno fica sozinho. */
+  function telsDe(s){
+    return String(s||'').split(/[\/;,|]|\s(?:e|ou)\s/).map(function(x){ return x.replace(/\D/g,'').replace(/^00/,'').replace(/^258(?=\d{9}$)/,''); })
+      .filter(function(x){ return x.length>=9 && !/^(\d)\1+$/.test(x); });
+  }
+  function saiu(a){ return alunos().indexOf(a)<0; }
+  function chavesFam(a, e){
+    var k=telsDe(e.tel).map(function(x){ return 't:'+x; });
+    if(a._encDbId) k.push('e:'+a._encDbId);
+    try{ if(a.enc && ENCS.some(function(x){ return x.num===a.enc; })) k.push('n:'+a.enc); }catch(er){}
+    return k;
+  }
+  function contasAluno(a){
+    var r={a:a, saiu:saiu(a), pago:0, prop:0, multa:0, meses:[], pags:[]};
+    (a.propinas||[]).forEach(function(p,i){ var k=mesIdx(p,i); if(k>=MAXM||estado(p)!=='divida') return; var v=Number(p.v)||0, m=multa(p); if(v+m<=0) return; r.prop+=v; r.multa+=m; r.meses.push({k:k,v:v,m:m}); });
+    pags().forEach(function(p){ if(!p||p.alunoId!==a.id) return; var conf=window.__rcConta?window.__rcConta(p):p.estado==='confirmado'; if(!conf&&p.estado!=='por_confirmar') return; if(conf) r.pago+=Number(p.valorTotal)||0; r.pags.push({p:p,conf:conf}); });
+    return r;
+  }
+  function familias(){
+    var L=todosAlunos(), pai=L.map(function(_,i){ return i; }), dono={}, G={};
+    function raiz(i){ while(pai[i]!==i) i=pai[i]; return i; }
+    var E=L.map(encDe);
+    L.forEach(function(a,i){ chavesFam(a,E[i]).forEach(function(k){ if(dono[k]===undefined) dono[k]=i; else pai[raiz(i)]=raiz(dono[k]); }); });
+    L.forEach(function(a,i){ var r=raiz(i), g=G[r]||(G[r]={nome:'',tel:'',f:[]}); g.nome=g.nome||E[i].nome; g.tel=g.tel||E[i].tel; g.f.push(contasAluno(a)); });
+    return Object.keys(G).map(function(r){
+      var g=G[r]; g.f.sort(function(x,y){ return (parseInt(classeDe(y.a),10)||0)-(parseInt(classeDe(x.a),10)||0) || x.a.nome.localeCompare(y.a.nome,'pt'); });
+      g.id=g.f.map(function(x){ return String(x.a.num||x.a.id); }).sort()[0];
+      g.pago=0; g.prop=0; g.multa=0; g.fora=0;
+      g.f.forEach(function(x){ g.pago+=x.pago; if(x.saiu) g.fora+=x.prop+x.multa; else { g.prop+=x.prop; g.multa+=x.multa; } });
+      g.total=g.prop+g.multa; g.activos=g.f.filter(function(x){ return !x.saiu; }).length;
+      return g;
+    }).filter(function(g){ return g.activos || g.fora>0; });
+  }
+  function filhosTxt(g){ return g.f.map(function(x){ return x.a.nome+' ('+(x.saiu?'saiu':(x.a.turma||'—'))+')'; }).join(', '); }
+  function rotFam(g){ return (g.nome||(g.tel?('Tel. '+g.tel):'Sem encarregado na ficha'))+' — '+g.f.map(function(x){ return x.a.nome; }).join(', '); }
+  function famFiltro(F, f){ var v=f.ver||'irmaos'; return F.filter(function(g){ return v==='todos' || (v==='irmaos'?g.f.length>1:(g.total+g.fora)>0); }); }
+  function tabFamilias(f){
+    var F=familias(), g=f.enc?F.find(function(x){ return x.id===f.enc; }):null;
+    if(g) return tabExtractoFam(g);
+    var L=famFiltro(F,f).sort(function(a,b){ return b.total-a.total || filhosTxt(a).localeCompare(filhosTxt(b),'pt'); });
+    var tot={n:0,p:0,d:0,m:0,t:0,x:0}; L.forEach(function(x){ tot.n+=x.f.length; tot.p+=x.pago; tot.d+=x.prop; tot.m+=x.multa; tot.t+=x.total; tot.x+=x.fora; });
+    var semLig=alunos().filter(function(a){ return !chavesFam(a,encDe(a)).length; }).length;
+    return {
+      titulo:'Encarregados — conta de cada família — '+ano(),
+      cab:['Encarregado','Telefone','Filhos','Nº','Pago (MT)','Dívida — propina (MT)','Multa (MT)','Total a cobrar (MT)','Dívida de quem saiu (MT)'],
+      num:[4,5,6,7,8], neg:[7],
+      linhas:L.map(function(x){ return [x.nome||'—',x.tel||'—',filhosTxt(x),x.f.length,x.pago,x.prop,x.multa,x.total,x.fora]; }),
+      totais:['TOTAL ('+L.length+')','','',tot.n,tot.p,tot.d,tot.m,tot.t,tot.x],
+      resumo:[['Encarregados',L.length],['Alunos',tot.n],['Pago',n2(tot.p)+' MT'],['Dívida (propinas)',n2(tot.d)+' MT'],['Multas (à parte)',n2(tot.m)+' MT'],['Total a cobrar',n2(tot.t)+' MT']],
+      nota:'Os irmãos são reconhecidos pela ficha do encarregado ou pelo mesmo telemóvel.'+(semLig?(' '+semLig+' aluno(s) não têm telemóvel nem encarregado ligado na ficha e aparecem sozinhos — preencha a ficha para os juntar aos irmãos.'):'')
+    };
+  }
+  function tabExtractoFam(g){
+    var linhas=[], temPC=false;
+    g.f.forEach(function(x){
+      var tm=x.saiu?'saiu':(x.a.turma||'—');
+      x.pags.slice().sort(function(a,b){ return String(a.p.data).localeCompare(String(b.p.data)); }).forEach(function(q){
+        if(!q.conf) temPC=true;
+        linhas.push([x.a.nome,tm,descPag(q.p),q.conf?'Pago':'Por confirmar',dmy(q.p.data)||'—',reciboDe(q.p)||'—',q.conf?(Number(q.p.valorTotal)||0):'('+n2(q.p.valorTotal)+')','','']);
+      });
+      x.meses.forEach(function(m){ linhas.push([x.a.nome,tm,'Propina — '+MES[m.k],x.saiu?'Dívida (saiu)':'Em dívida','—','—','',m.v,m.m]); });
+    });
+    var saidos=g.f.filter(function(x){ return x.saiu; }), dS=0, mS=0; saidos.forEach(function(x){ dS+=x.prop; mS+=x.multa; });
+    return {
+      titulo:'Extracto do encarregado — '+(g.nome||g.tel||'sem nome na ficha')+(g.nome&&g.tel?(' · '+g.tel):'')+' — '+ano(),
+      cab:['Aluno','Turma','Descrição','Estado','Data','Recibo','Pago (MT)','Dívida — propina (MT)','Multa (MT)'],
+      num:[6,7,8],
+      cores:{3:{'Pago':'ok','Por confirmar':'am','Em dívida':'dv','Dívida (saiu)':'neg'}},
+      linhas:linhas,
+      totais:['TOTAL','','','','','',g.pago,g.prop+dS,g.multa+mS],
+      resumo:[['Filhos',g.f.length],['Pago',n2(g.pago)+' MT'],['Dívida (propinas)',n2(g.prop)+' MT'],['Multas (à parte)',n2(g.multa)+' MT'],['Total a cobrar',n2(g.total)+' MT']]
+        .concat(g.fora?[['Dívida de quem saiu (à parte)',n2(g.fora)+' MT']]:[])
+        .concat(g.f.length>1?g.f.map(function(x){ return [x.a.nome+(x.saiu?' (saiu)':''), 'pago '+n2(x.pago)+' · em dívida '+n2(x.prop)+' · multa '+n2(x.multa)]; }):[]),
+      nota:'Só entram os meses já vencidos. O valor pago é o dos recibos e pode incluir multa.'+(temPC?' Os valores entre parênteses estão por confirmar no banco e não entram no total.':'')
+    };
+  }
+
   function tabelas(){
     var f=S.f;
+    if(S.rep==='multas') return [tabMultas(f)];
+    if(S.rep==='familias') return [tabFamilias(f)];
     if(S.rep==='dividaturma') return [tabDividaTurma(f)];
     if(S.rep==='bolsas') return [tabBolsas(f)];
     if(S.rep==='renovacoes') return [tabRenovacoes(f)];
@@ -51750,6 +51871,8 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(S.rep==='dividaturma') p.push(f.agr==='classe'?'Por classe':'Por turma');
     if(f.sit) p.push({renovado:'Renovaram',falta:'Por renovar',novo:'Novos alunos',naovolta:'Não voltam',conclui:'Concluem',porpagar:'Taxa por pagar'}[f.sit]);
     if(f.estado) p.push(f.estado);
+    if(f.estm) p.push(f.estm); if(f.autor) p.push('Autorizado por '+f.autor);
+    if(S.rep==='familias' && !f.enc) p.push({irmaos:'Com 2 ou mais filhos',divida:'Com valores em dívida',todos:'Todos os encarregados'}[f.ver||'irmaos']);
     if(f.pessoa) p.push('Registado por '+f.pessoa);
     return p.join(' · ');
   }
@@ -51909,6 +52032,13 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       +sel('forma',[['','Todas as formas']].concat(Object.keys(CANAIS).map(function(k){ return [k,CANAIS[k]]; })),f.forma,'Forma de pagamento')
       +sel('tipo',[['','Todos os tipos'],['propinas','Propinas'],['matricula','Matrícula'],['inscricao','Inscrição'],['outros','Outros']],f.tipo,'Tipo')+sel('turma',T,f.turma,'Turma');
     if(S.rep==='mapa') return sel('turma',T,f.turma,'Turma');
+    if(S.rep==='multas'){ var au={}; (CACHE.multas===null?multasDemo():Array.isArray(CACHE.multas)?CACHE.multas:[]).forEach(function(x){ if(x.por) au[x.por]=1; });
+      return dat('de',f.de||(ano()+'-01-01'),'De')+dat('ate',f.ate||hojeISO(),'Até')+sel('estm',[['','Todos os estados'],['Aplicada','Aplicadas'],['Por aplicar','Por aplicar'],['Anulada','Anuladas']],f.estm,'Estado')
+        +sel('autor',[['','Todas as pessoas']].concat(Object.keys(au).sort().map(function(k){ return [k,k]; })),f.autor,'Autorizado por')+sel('turma',T,f.turma,'Turma')
+        +'<button class="btn btn-g btn-sm" style="align-self:flex-end" onclick="window.__relxRecarregar(\'multas\')"><i class="ti ti-refresh"></i> Actualizar</button>'; }
+    if(S.rep==='familias'){ var FM=familias(), op=famFiltro(FM,f); if(f.enc && !op.some(function(g){ return g.id===f.enc; })) op=op.concat(FM.filter(function(g){ return g.id===f.enc; }));
+      return sel('ver',[['irmaos','Com 2 ou mais filhos'],['divida','Com valores em dívida'],['todos','Todos']],f.ver||'irmaos','Mostrar')
+        +sel('enc',[['','Lista de todos']].concat(op.map(function(g){ return [g.id,rotFam(g)]; }).sort(function(a,b){ return a[1].localeCompare(b[1],'pt'); })),f.enc,'Extracto de um encarregado'); }
     if(S.rep==='dividaturma') return sel('agr',[['turma','Por turma'],['classe','Por classe']],f.agr||'turma','Agrupar');
     if(S.rep==='bolsas') return sel('tipo',[['','Todos os benefícios'],['bolsa','Só bolsas'],['isencao','Só isenções'],['desconto','Só descontos no pagamento']],f.tipo,'Benefício')+sel('turma',T,f.turma,'Turma');
     if(S.rep==='renovacoes') return sel('sit',[['','Todas as situações'],['renovado','Renovaram'],['falta','Por renovar'],['novo','Novos alunos'],['naovolta','Não voltam'],['conclui','Concluem'],['porpagar','Taxa por pagar ou confirmar']],f.sit,'Situação')+sel('turma',T,f.turma,'Turma de hoje')
@@ -51945,7 +52075,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     if(!papelOk()){ el.innerHTML='<div class="ib-box ib-am" style="margin:20px"><i class="ti ti-lock"></i> Acesso restrito à direcção e à gestão financeira.</div>'; return; }
     if(ENC===null) carregarEnc();
     /* v6.293 — uma só caixa «Relatório» (agrupada) em vez dos 9 cartões */
-    var GRUPOS_REL=[['Dívidas',['devedores','dividaturma','cobranca']],['Receitas',['pagantes','caixa','mapa','facturas']],['Despesas',['despesas']],['Alunos',['bolsas','renovacoes']]];
+    var GRUPOS_REL=[['Dívidas',['devedores','familias','dividaturma','cobranca','multas']],['Receitas',['pagantes','caixa','mapa','facturas']],['Despesas',['despesas']],['Alunos',['bolsas','renovacoes']]];
     var repAct=REPS.find(function(r){ return r.id===S.rep; })||REPS[0];
     var h='<div class="card" style="padding:14px;margin-bottom:12px"><div class="fl" style="margin-bottom:4px">Relatório</div>'
       +'<select class="ffi" style="max-width:420px;font-weight:700" onchange="window.__relxRep(this.value)">'
@@ -51959,7 +52089,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     el.innerHTML=h;
   }
   window.rRelatoriosExp=render;
-  window.__relxRep=function(id){ if(!REPS.some(function(r){ return r.id===id; })) return; S.rep=id; S.f={}; try{ localStorage.setItem('scholaris-relx-rep', id); }catch(e){} if(id==='renovacoes') delete CACHE.renov; if(id==='facturas') delete CACHE.fact; render(); };
+  window.__relxRep=function(id){ if(!REPS.some(function(r){ return r.id===id; })) return; S.rep=id; S.f={}; try{ localStorage.setItem('scholaris-relx-rep', id); }catch(e){} if(id==='renovacoes') delete CACHE.renov; if(id==='facturas') delete CACHE.fact; if(id==='multas') delete CACHE.multas; render(); };
   window.__relxRecarregar=function(k){ k=k===1?'renov':k===2?'fact':k; delete CACHE[k]; PEDIDO[k]=false; render(); };
   window.__relxF=function(k,v){ S.f[k]=v; if(k==='dia') S.f.pessoa=''; render(); };
   window.__relxAbrir=function(rep, f){ S.rep=rep||S.rep; S.f=f||{}; if(typeof window.go==='function') window.go(ID); };
@@ -53740,7 +53870,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
       FALTAS=[]; try{ (ALUNOS||[]).forEach(function(a){ var F=a.faltas||{}; Object.keys(F).forEach(function(k){ var tr=parseInt(String(k).replace(/\D/g,''),10)||1; (F[k]||[]).forEach(function(x){ if(!x) return; FALTAS.push({aluno_id:a._dbId||a.id, tipo:x.tipo||'F', justif:!!x.justif, trimestre:tr, turma:a.turma, disciplina:x.d||x.disc||x.disciplina||'', data:x.data||x.dt||null}); }); }); }); }catch(e){}
       return; }
     var q=function(){ return sb.from('faltas').select('aluno_id,tipo,justif,trimestre,turma,disciplina,data').eq('escola_id',eid).not('aluno_id','is',null); };
-    var p=(typeof window.__selectTudo==='function')? window.__selectTudo(q) : q().limit(20000);
+    var p=(typeof window.__selectTudo==='function')? window.__selectTudo(q) : q();
     Promise.resolve(p).then(function(r){ FALTAS=(r&&r.data)||[]; if(visivel()) render(); }, function(){ FALTAS=[]; if(visivel()) render(); });
   }
 
@@ -53977,7 +54107,7 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     var sb=window._supabase, eid=window._escolaId, idA=window.__anoIdDe?window.__anoIdDe(ano()-1):null;
     if(!sb||!eid||eid==='escola_demo'||!idA){ ANT={semAno:true, m:{}}; return; }
     var q=function(){ return sb.from('matriculas').select('aluno_id,classe').eq('escola_id',eid).eq('ano_lectivo_id',idA); };
-    var p=(typeof window.__selectTudo==='function')? window.__selectTudo(q) : q().limit(10000);
+    var p=(typeof window.__selectTudo==='function')? window.__selectTudo(q) : q();
     Promise.resolve(p).then(function(r){ var m={}; ((r&&r.data)||[]).forEach(function(x){ m[x.aluno_id]=String(x.classe==null?'':x.classe); }); ANT={semAno:!Object.keys(m).length, m:m}; if(visivel()) render(); }, function(){ ANT={semAno:true,m:{}}; if(visivel()) render(); });
   }
   function idadeEm(a, ref){
@@ -54830,6 +54960,60 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
     novo.__comp300=true; window.loadDadosEscola=novo; try{ loadDadosEscola=novo; }catch(e){}
   })();
   setTimeout(function(){ carregarComp(); }, 4000);
+})();
+</script>
+
+
+<script>
+/* ═══ v6.302 — TODO O PERDÃO DE MULTA FICA REGISTADO ═════════════════════════
+   Havia dois caminhos que não deixavam rasto nem chegavam aos outros:
+     · «Registar sem multa» no pagamento → grava em multa_acordos, já aplicado.
+     · «Ajustar» multa na ficha de propinas (só valia na sessão de quem o fazia)
+       → abre agora «Acordar / Perdoar Multa», que toda a equipa vê. ════════ */
+(function(){
+  if(window.__perdaoRegistado302) return; window.__perdaoRegistado302=true;
+  function t(m){ try{ toast(m); }catch(e){} }
+  function demo(){ return !window._supabase || !window._escolaId || window._escolaId==='escola_demo'; }
+
+  window.__gestorRetirarMulta=function(aid){ if(typeof window.__definirMultaAcordo==='function') window.__definirMultaAcordo(aid); };
+
+  async function gravarPerdao(a, pag, original){
+    var motivo='Perdoada no registo do pagamento'+(pag.obs?(' — '+pag.obs):'');
+    if(demo()){
+      var quem=''; try{ quem=(curUser&&curUser.nome)||''; }catch(e){}
+      var agora=new Date().toISOString();
+      CONFIG.multaAcordos=Object.assign({}, CONFIG.multaAcordos, (function(){ var o={}; o[String(a._dbId||a.num||a.id)]={ valorOriginal:original, valorAprovado:0, motivo:motivo, por:quem, em:agora, estado:'liquidado', pagamentoId:pag.id, liquidadoEm:agora, liquidadoPor:quem }; return o; })());
+      return;
+    }
+    if(!a._dbId) return;
+    var sb=window._supabase, r=await sb.rpc('multa_acordo_gravar',{p_aluno:a._dbId,p_original:original,p_aprovado:0,p_motivo:motivo.slice(0,300)});
+    if(r.error){ t('O pagamento ficou registado, mas o perdão da multa não ficou no relatório: '+r.error.message); return; }
+    var l=await sb.rpc('multa_acordo_liquidar',{p_aluno:a._dbId,p_pagamento:String(pag.id||'')});
+    /* se ficasse por aplicar, perdoaria também os meses que o aluno ainda não pagou */
+    if(l.error){ await sb.rpc('multa_acordo_remover',{p_aluno:a._dbId}); t('O pagamento ficou registado, mas o perdão da multa não ficou no relatório: '+l.error.message); }
+  }
+
+  function instalar(){
+    var antes=window.confirmarRegistoPagamento;
+    if(typeof antes!=='function' || antes.__perdao302) return;
+    var novo=function(){
+      var a=null, original=0, n=0;
+      try{
+        var cb=document.getElementById('pag-sem-multa');
+        if(cb && cb.checked){
+          a=(ALUNOS||[]).find(function(x){ return x.id===_pagAlunoId; })||null;
+          if(a) Array.from(_pagMesesSel||[]).forEach(function(mi){ var p=a.propinas[mi]; if(p&&p.st==='multa') original+=Math.round((p.v||0)*((p.multaPct||0)/100)); });
+        }
+        n=PAGAMENTOS.length;
+      }catch(e){ console.warn('[perdão de multa]', e); }
+      var r=antes.apply(this, arguments);
+      try{ if(a && original>0 && PAGAMENTOS.length>n) gravarPerdao(a, PAGAMENTOS[PAGAMENTOS.length-1], original).catch(function(e){ t('O perdão da multa não ficou no relatório: '+((e&&e.message)||e)); }); }catch(e){ console.warn('[perdão de multa]', e); }
+      return r;
+    };
+    Object.keys(antes).forEach(function(k){ novo[k]=antes[k]; });
+    novo.__perdao302=true; window.confirmarRegistoPagamento=novo;
+  }
+  instalar(); setInterval(instalar, 3000);
 })();
 </script>
 
