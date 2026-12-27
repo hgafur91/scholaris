@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1d4ed8">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
@@ -557,8 +557,27 @@ body[data-theme]{--primary:var(--theme-color,#4f8ef7);--primary2:var(--theme-col
     bImp.style.background='#2563eb'; bImp.style.borderColor='#2563eb';
     var fr=document.createElement('iframe'); fr.title='Documento';
     fr.style.cssText='flex:1;width:100%;border:0;background:#f5f5f5;border-radius:0 0 12px 12px';
-    ov.appendChild(barra); ov.appendChild(fr);
+    /* telemóvel: a folha mantém a largura A4 e é reduzida ao ecrã; «Ampliar» mostra-a em tamanho de leitura */
+    var caixa=document.createElement('div'); caixa.style.cssText='flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:0 0 12px 12px;background:#f5f5f5';
+    caixa.appendChild(fr); ov.appendChild(barra); ov.appendChild(caixa);
     document.body.appendChild(ov);
+    var LARG_FOLHA=820, ampliado=false, bAmp=null;
+    function ajustar(){
+      if(!document.body.contains(ov)){ window.removeEventListener('resize', ajustar); return; }
+      var movel=window.innerWidth<=768;
+      if(bAmp) bAmp.style.display=movel?'':'none';
+      if(!movel){ fr.style.cssText='flex:1;width:100%;border:0;background:#f5f5f5'; caixa.style.overflow='hidden'; return; }
+      var esc=ampliado?0.9:Math.min(1, caixa.clientWidth/LARG_FOLHA);
+      caixa.style.overflow=ampliado?'auto hidden':'hidden';
+      fr.style.cssText='flex:none;border:0;background:#f5f5f5;transform-origin:0 0;width:'+LARG_FOLHA+'px;height:'+Math.ceil(caixa.clientHeight/esc)+'px;transform:scale('+esc+');margin-right:'+Math.round(LARG_FOLHA*(esc-1))+'px;margin-bottom:'+Math.round(caixa.clientHeight*(1-1/esc))+'px';
+    }
+    if(window.innerWidth<=768){
+      ov.style.padding='6px'; bImp.textContent='Imprimir / PDF';
+      bAmp=document.createElement('button'); bAmp.type='button'; bAmp.textContent='Ampliar'; bAmp.style.cssText=bFec.style.cssText;
+      bAmp.onclick=function(){ ampliado=!ampliado; bAmp.textContent=ampliado?'Reduzir':'Ampliar'; ajustar(); };
+      barra.insertBefore(bAmp, bImp);
+    }
+    ajustar(); window.addEventListener('resize', ajustar);
     try{ document.body.style.overflow='hidden'; }catch(e){}
 
     var w=fr.contentWindow;
@@ -817,7 +836,7 @@ window.__escA = function (s) {
   <div class="logo" onclick="go('dash')">
     <div class="logo-ico" style="background:transparent;overflow:hidden"><img src="iqra-emblem.png" alt="Colégio iQRA" style="width:100%;height:100%;object-fit:contain"></div>
     <span class="logo-name">Colégio iQRA</span>
-    <span class="logo-ver">v6.303</span>
+    <span class="logo-ver">v6.304</span>
   </div>
   <div class="srch-wrap">
     <i class="ti ti-search srch-ico"></i>
@@ -4644,7 +4663,7 @@ function openAluno(id){
   if(!Array.isArray(a.docs)) a.docs=[];
   curAlunoId=id;const i=ALUNOS.indexOf(a),c=gc(i);
   go('aluno-p');
-  document.getElementById('ap-bc').textContent=a.nome;try{document.getElementById('ap-an-c').innerHTML=renderPortalDesempenho(a);}catch(e){if(document.getElementById('ap-an-c'))document.getElementById('ap-an-c').innerHTML='<div class="card"><div class="cb" style="padding:40px;text-align:center;color:var(--t2)">Análise indisponível.</div></div>';}
+  document.getElementById('ap-bc').textContent=a.nome;try{/* a função escreve em #portal-c e não devolve nada: passa-se o resultado para a ficha */const _pc=document.getElementById('portal-c');renderPortalDesempenho(a);document.getElementById('ap-an-c').innerHTML=_pc.innerHTML.replace('O Meu Desempenho Académico','Desempenho Académico');_pc.innerHTML='';}catch(e){if(document.getElementById('ap-an-c'))document.getElementById('ap-an-c').innerHTML='<div class="card"><div class="cb" style="padding:40px;text-align:center;color:var(--t2)">Análise indisponível.</div></div>';}
   const avt=document.getElementById('ap-avt');
   avt.style.cssText=`width:72px;height:72px;border-radius:16px;background:${c}18;color:${c};font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;position:relative`;
   avt.innerHTML=`${ini(a.nome)}<div class="pverif" style="background:${a.verif?'var(--g)':'var(--am)'}"><i class="ti ti-${a.verif?'check':'clock'}" style="font-size:9px"></i></div>`;
@@ -4691,7 +4710,7 @@ function openAluno(id){
   document.getElementById('ap-pr-c').innerHTML=renderAlPresencas(a,id);
   // Histórico
   const enc=ENCS.find(e=>e.num===a.enc);
-  document.getElementById('ap-hi-c').innerHTML=a.hist.map((h,hi)=>`<div class="tl-item">${hi<a.hist.length-1?'<div class="tl-line"></div>':''}<div class="tl-dot" style="background:${h.a===null?'var(--t3)':h.a?'var(--g)':'var(--r)'}"></div><div class="tl-c"><div><div style="font-size:13px;font-weight:700">Ano Lectivo ${h.ano}</div><div style="font-size:11px;color:var(--t2)">Turma ${h.t}</div></div><div style="display:flex;align-items:center;gap:8px">${h.m?`<span style="font-size:17px;font-weight:800;color:${h.m>=CONFIG.mediaAprovacao?'var(--g)':'var(--am)'}">${h.m}</span>`:''}<span class="badge ${h.a===null?'bne':h.a?'bok':'ber'}">${h.a===null?'Em curso':h.a?'Aprovado':'Reprovado'}</span></div></div></div>`).join('');
+  document.getElementById('ap-hi-c').innerHTML=a.hist.map((h,hi)=>!h.ano?`<div class="tl-item"><div class="tl-dot" style="background:var(--a)"></div><div class="tl-c"><div><div style="font-size:13px;font-weight:700">${window.escHtmlM(h.tipo||'Registo')}</div><div style="font-size:11px;color:var(--t2)">${window.escHtmlM([h.data,h.desc].filter(Boolean).join(' · '))}</div></div></div></div>`:`<div class="tl-item">${hi<a.hist.length-1?'<div class="tl-line"></div>':''}<div class="tl-dot" style="background:${h.a===null?'var(--t3)':h.a?'var(--g)':'var(--r)'}"></div><div class="tl-c"><div><div style="font-size:13px;font-weight:700">Ano Lectivo ${h.ano}</div><div style="font-size:11px;color:var(--t2)">Turma ${h.t}</div></div><div style="display:flex;align-items:center;gap:8px">${h.m?`<span style="font-size:17px;font-weight:800;color:${h.m>=CONFIG.mediaAprovacao?'var(--g)':'var(--am)'}">${h.m}</span>`:''}<span class="badge ${h.a===null?'bne':h.a?'bok':'ber'}">${h.a===null?'Em curso':h.a?'Aprovado':'Reprovado'}</span></div></div></div>`).join('');
   rIR('ap-fa-r',[['Pai/Mãe',a.enome],['Profissão',a.prof_enc||'—'],['Encarregado',a.enome],['Nº Enc.',a.enc]]);
   if(enc)rIR('ap-enc-r',[['Nome',enc.nome],['Telefone',enc.tel],['Email',enc.email||'N/A'],['Profissão',enc.prof]]);
   const allDocs=['BI Cópia','Certidão Nascimento','Foto 3x4','Boletim Anterior','Declaração de Bolsa'];
@@ -36664,11 +36683,11 @@ window.__finV30=true;})();
     var rows=alunos.map(function(a,i){
       var n=notas[a.id]||{};
       return '<tr data-aluno="'+a.id+'">'
-        +'<td style="padding:8px 10px;color:var(--t2)">'+(i+1)+'</td>'
-        +'<td style="padding:8px 10px;color:var(--t);font-weight:600">'+esc(a.nome_completo)+'</td>'
+        +'<td class="nt-x" style="padding:8px 10px;color:var(--t2)">'+(i+1)+'</td>'
+        +'<td class="nt-nome" style="padding:8px 10px;color:var(--t);font-weight:600">'+esc(a.nome_completo)+'</td>'
         +'<td style="padding:6px"><input class="ffi nt-in" '+dis+' data-f="as1" type="number" min="0" max="20" step="0.5" value="'+(n.as1!=null?n.as1:'')+'" style="width:64px" oninput="ntCalc(this)"></td>'
         +'<td style="padding:6px"><input class="ffi nt-in" '+dis+' data-f="as2" type="number" min="0" max="20" step="0.5" value="'+(n.as2!=null?n.as2:'')+'" style="width:64px" oninput="ntCalc(this)"></td>'
-        +'<td style="padding:6px 10px;color:var(--a);font-weight:700" data-m>'+ntM(n.as1,n.as2)+'</td>'
+        +'<td class="nt-x" style="padding:6px 10px;color:var(--a);font-weight:700" data-m>'+ntM(n.as1,n.as2)+'</td>'
         +'<td style="padding:6px"><input class="ffi nt-in" '+dis+' data-f="ap" type="number" min="0" max="20" step="0.5" value="'+(n.ap!=null?n.ap:'')+'" style="width:64px" oninput="ntCalc(this)"></td>'
         +'<td style="padding:6px 10px;color:#22c55e;font-weight:800" data-mt>'+ntMT(n.as1,n.as2,n.ap)+'</td>'
         +'</tr>';
@@ -36691,10 +36710,10 @@ window.__finV30=true;})();
     }
 
     box.innerHTML='<div class="card"><div class="cb" style="padding:0;overflow:auto">'
-      +'<table style="width:100%;border-collapse:collapse;font-size:13px">'
+      +'<table class="nt-tab" style="width:100%;border-collapse:collapse;font-size:13px">'
       +'<thead><tr style="border-bottom:1px solid var(--b);color:var(--t2);font-size:11px;text-align:left">'
-      +'<th style="padding:8px 10px">Nº</th><th style="padding:8px 10px">Aluno</th>'
-      +'<th style="padding:8px">AS1</th><th style="padding:8px">AS2</th><th style="padding:8px 10px">M</th>'
+      +'<th class="nt-x" style="padding:8px 10px">Nº</th><th class="nt-nome" style="padding:8px 10px">Aluno</th>'
+      +'<th style="padding:8px">AS1</th><th style="padding:8px">AS2</th><th class="nt-x" style="padding:8px 10px">M</th>'
       +'<th style="padding:8px">AP</th><th style="padding:8px 10px">M(T)</th></tr></thead>'
       +'<tbody>'+rows+'</tbody></table></div></div>'
       + barra;
@@ -55233,6 +55252,125 @@ div[onclick][style*="cursor:pointer"][style*="border-radius"]:not([style*="posit
   window.verBoletim=window.emitirBoletimTrimestral;
   window.imprimirBoletins=function(){ try{ var v=function(i){ var e=document.getElementById(i); return (e&&e.value)||''; }, tu=v('boletim-turma-sel'), pe=v('boletim-trim-sel');
     window.__relAcadRep('boletim'); if(tu&&turmaDe(tu)){ window.__relAcadF('turma',tu); if(pe) window.__relAcadF('per',String(normPer(pe))); } go('rel-acad'); }catch(e){ t('Abra Relatórios Académicos › Boletins.'); } };
+})();
+</script>
+
+<style id="movel-css">
+/* ═══ v6.304 — TELEMÓVEL: o ecrã cabe todo, o menu aparece inteiro e o scroll não prende ═══ */
+/* letra de 16px nos campos: abaixo disso o iPhone amplia a página ao tocar e a app fica cortada */
+@media screen and (max-width:768px),screen and (pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea,select.ffi,.ffi,.fi{font-size:16px!important}
+}
+@media screen and (max-width:768px){
+  /* a página em si nunca se desloca; só o conteúdo. Antes, ao tocar num campo, a app inteira subia e ficava cortada */
+  html,body{overscroll-behavior:none}
+  body{position:fixed;inset:0;width:100%;height:auto}
+  #app{width:100%;height:100%;overflow:clip}
+  #body{min-height:0;overflow:clip}
+  #main{min-width:0;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+
+  /* barra de cima: só o que cabe; tema, password e sair passam para o fim do menu */
+  #topbar{padding:0 10px;gap:8px}
+  #topbar .logo{flex:1 1 auto;min-width:0}
+  #topbar .logo-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+  #topbar .tb-right{flex-shrink:0;margin-left:0}
+  #topbar .tb-right>*:not(#top-avt){display:none!important}
+
+  /* menu lateral por baixo da barra (antes os primeiros itens ficavam tapados) */
+  #sidebar{top:56px;bottom:0;height:auto;width:min(300px,84vw)!important;left:-330px;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom)}
+  #sidebar>*{flex-shrink:0}
+  #sb-overlay{top:56px}
+  #mob-conta{display:block;margin-top:auto;padding:12px 14px;border-top:1px solid var(--b)}
+  #mob-conta+.sbfoot,#mob-conta~.sbfoot{margin-top:0}
+  #mob-conta .mc-nome{font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mob-conta .mc-papel{font-size:11px;color:var(--t2);margin-bottom:10px}
+  #mob-conta .mc-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #mob-conta .mc-b button{min-height:42px;border-radius:9px;border:1px solid var(--b2);background:var(--bg3);color:var(--t);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px}
+  #mob-conta .mc-b .mc-sair{grid-column:1/-1;color:var(--r)}
+
+  /* entrada */
+  #login-screen{overflow-y:auto;padding:12px}
+  .login-wrap{width:100%;max-width:420px;padding:26px 20px;margin:auto 0;flex-shrink:0}
+
+  /* conteúdo: nada empurra para fora do ecrã */
+  .view{max-width:100vw}
+  .view [style*="grid-template-columns"]>*,.g2>*,.g3>*,.qa-grid>*,.ig>*,.fg>*{min-width:0}
+  .g2{grid-template-columns:1fr!important}
+  .view [style*="fr 1fr"]:not([style*="1fr 1fr 1fr"]):has(>.card),.view [style*="fr 1fr"]:not([style*="1fr 1fr 1fr"]):has(>div>.card){grid-template-columns:1fr!important}
+  #dash-list>*:nth-child(n+9){display:none!important}
+  .view [style*="grid-template-columns:260px 1fr"],.view [style*="grid-template-columns:280px 1fr"],.view [style*="grid-template-columns:340px 1fr"]{grid-template-columns:1fr!important;height:auto!important}
+  .qa-grid{grid-template-columns:1fr 1fr}
+  .ch{flex-wrap:wrap;gap:8px}
+  .ch>*{min-width:0;max-width:100%}
+  .view div:has(>a.btn){flex-wrap:wrap}
+  #v-config .btn{white-space:normal}
+  .ib-box{display:block;line-height:1.5}
+  .mft,.view [style*="display:flex"][style*="flex-end"],.view .cb[style*="display:flex"]{flex-wrap:wrap}
+  .view [style*="display:flex"]:has(>.badge+.badge),.view [style*="display:flex"]:has(>button.btn+button.btn){flex-wrap:wrap}
+  #staff-tabs{overflow-x:auto;scrollbar-width:none}
+  #staff-tabs .tab{flex-shrink:0}
+
+  /* horário semanal: os cinco dias cabem no ecrã (quinta e sexta ficavam de fora) */
+  .hg{grid-template-columns:38px repeat(5,minmax(0,1fr));gap:2px}
+  .hg>*{min-width:0;padding-left:2px!important;padding-right:2px!important;overflow-wrap:anywhere;hyphens:auto;text-align:center}
+  .hg .hc div{font-size:9.5px!important;line-height:1.25}
+  .hg .hhr{font-size:9.5px}
+  .cb:has(>.hg){padding:10px 8px}
+  .view div:has(>table){overflow-x:auto}
+
+  /* chamada: nome inteiro numa linha e botões grandes por baixo */
+  .view [data-aid]:has(>div>.ma-pbtn){flex-wrap:wrap}
+  .view [data-aid]:has(>div>.ma-pbtn)>span{flex:1 1 calc(100% - 50px)!important;font-size:14px!important}
+  .view [data-aid]>div:has(>.ma-pbtn){flex:1 1 100%;gap:6px!important}
+  .ma-pbtn{flex:1;min-height:40px;font-size:13px!important}
+
+  /* lançar notas: todas as avaliações cabem no ecrã, sem o n.º de ordem nem a média parcial */
+  #notas-s2>div:first-child:has(>#nt-t1):has(+.card[style*="none"]){display:none!important}
+  .nt-tab .nt-x{display:none}
+  .nt-tab td,.nt-tab th{padding:6px 3px!important}
+  .nt-tab td.nt-nome,.nt-tab th.nt-nome{padding-left:10px!important;font-size:12px}
+  .nt-tab .nt-in{width:100%!important;min-width:46px;padding:9px 2px!important;text-align:center;-moz-appearance:textfield;appearance:textfield}
+  .nt-tab .nt-in::-webkit-inner-spin-button,.nt-tab .nt-in::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+}
+@media screen and (max-width:480px){ .modal-ov{padding:0} .modal{max-height:92dvh!important;overscroll-behavior:contain} }
+#mob-conta{display:none}
+@media screen and (max-width:768px){ #mob-conta{display:block} }
+/* telefone deitado: pouca altura, as janelas têm de caber */
+@media screen and (max-height:480px) and (pointer:coarse){ .modal-ov{padding:6px;align-items:flex-start} .modal{max-height:calc(100dvh - 12px)} .login-wrap{margin:auto 0} #login-screen{overflow-y:auto} }
+/* barra da demonstração mais curta no telefone */
+@media screen and (max-width:768px){
+  #demo-faixa{padding:6px 10px!important;gap:8px!important;flex-wrap:nowrap!important}
+  #demo-faixa>span{display:none}
+  #demo-faixa label{margin-left:0!important;flex:1;min-width:0;white-space:nowrap}
+  #demo-faixa select{min-width:0;flex:1}
+  #demo-faixa a{white-space:nowrap}
+}
+</style>
+<script>
+/* ═══ v6.304 — conta (tema, password, sair) no fim do menu do telemóvel ═══ */
+(function(){
+  if(window.__movelConta) return; window.__movelConta=true;
+  window.escHtmlM=function(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){ return '&#'+c.charCodeAt(0)+';'; }); };
+  function txt(id){ var e=document.getElementById(id); return e?(e.textContent||'').trim():''; }
+  function botao(cls, icone, rot, fn){ var b=document.createElement('button'); b.type='button'; if(cls) b.className=cls;
+    var i=document.createElement('i'); i.className='ti '+icone; b.appendChild(i); b.appendChild(document.createTextNode(rot)); b.onclick=fn; return b; }
+  function conta(){
+    var sb=document.getElementById('sidebar'); if(!sb) return;
+    var c=document.getElementById('mob-conta'); if(c) c.remove();
+    c=document.createElement('div'); c.id='mob-conta';
+    var n=document.createElement('div'); n.className='mc-nome'; n.textContent=txt('top-name'); c.appendChild(n);
+    var p=document.createElement('div'); p.className='mc-papel'; p.textContent=txt('top-role'); c.appendChild(p);
+    var g=document.createElement('div'); g.className='mc-b';
+    g.appendChild(botao('', 'ti-sun', 'Dia / noite', function(){ toggleTheme(); }));
+    var pw=document.getElementById('btn-alterar-pass-top');
+    if(pw) g.appendChild(botao('', 'ti-key', 'Password', function(){ closeSidebar(); pw.click(); }));
+    g.appendChild(botao('mc-sair', 'ti-logout', 'Sair', function(){ closeSidebar(); doLogout(); }));
+    c.appendChild(g);
+    sb.insertBefore(c, sb.querySelector('.sbfoot'));
+  }
+  var _abrir=window.openSidebar;
+  window.openSidebar=function(){ try{ conta(); }catch(e){ console.warn('[movel]', e); } return _abrir.apply(this, arguments); };
+  document.addEventListener('click', function(e){ if(e.target&&e.target.id==='top-avt'&&window.innerWidth<=768) window.openSidebar(); });
 })();
 </script>
 
